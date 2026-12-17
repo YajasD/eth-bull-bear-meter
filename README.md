@@ -1,5 +1,7 @@
 # ETH Bull/Bear Meter: live website
 
+**Live site:** https://yajasd.github.io/eth-bull-bear-meter/ (updates at minute 1 of every UTC hour)
+
 The site shows one ETH meter from 0 (extremely bearish) to 100 (extremely bullish). It is recalculated after every hourly close and follows `ETH_Bull_Bear_Meter_Spec.md` v1.0. The job runs at minute 1 of every UTC hour. Each run:
 
 1. fetches the newly **closed** ETHUSDT 1h candles from Binance and appends them to SQLite (`candles_1h`);
