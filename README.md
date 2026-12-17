@@ -15,6 +15,7 @@ ethmeter/explain.py    value text + one-line reason per input
 ethmeter/alerts.py     section-5 alerts: conditions, rising-edge events, 24h cooldown
 ethmeter/validate.py   section-7 validation (bands, long-only ≥ 60, correlations)
 ethmeter/structure.py  market structure + plain-English thesis per timeframe — display only, not scored
+ethmeter/etf.py        ETF flows section: latest day, 7/30-day totals, earlier windows, streak, trend text, 90-day bars
 ethmeter/situation.py  "Right now" blurb and support/resistance ladder from swing points — display only
 ethmeter/sources.py    HTTP fetchers (stdlib urllib only)
 ethmeter/store.py      SQLite tables from spec section 10

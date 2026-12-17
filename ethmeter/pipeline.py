@@ -9,7 +9,7 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from . import alerts, core, explain, situation, sources, store, structure, validate
+from . import alerts, core, etf, explain, situation, sources, store, structure, validate
 
 FIRST_CANDLE = pd.Timestamp("2019-06-01")  # Binance spot; 200-day warm-up -> first reading Dec 2019
 FIRST_FUNDING = pd.Timestamp("2019-10-01")
@@ -112,7 +112,7 @@ def run_compute(con, h: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict,
     out = core.compute(h, fg, fu, et)
     today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
     fg_starting = len(fg) > 0 and fg.index.min() >= today  # first reading(s) only today: scored from tomorrow, not stale
-    meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src,
+    meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src, "etf_flows": et, "price": h.close,
             "fg_starting": bool(fg_starting), "fg_today": float(fg.iloc[-1]) if len(fg) and fg.index[-1] >= today else None,
             "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance")}
     return h, out, meta
@@ -244,6 +244,10 @@ def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sa
                            "swings": v["tag"], "part": v["part"]} for k, v in st.items()}
     lj["note"] = note
     lj["situation"] = situation.build(h, out, st)
+    g = next((p for p in lj["v2"]["parts"] if p["id"] == "G"), None)
+    W2 = core.effective_weights(out["scores"].iloc[[-1]], "v2").iloc[0]
+    lj["etf"] = etf.summary(meta.get("etf_flows"), meta.get("price", h.close), out["scores"].iloc[-1].to_dict(),
+                            g["points"] if g else None, float(W2["G"] / W2.sum()) if W2.sum() else None)
     dump("latest.json", lj)
     dump("structure.json", st)
     dump("history.json", history_json(out, stored))

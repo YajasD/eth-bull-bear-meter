@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETH Bull/Bear Meter</title>
-<meta name="claude:search" content="A live dark-mode dashboard scoring Ethereum's market regime from 0 (extremely bearish) to 100 (extremely bullish), recalculated after every hourly close. It shows a large gauge, the six weighted parts, candlestick charts of market structure (higher highs, lower lows) per timeframe, every indicator including ETF flows with a plain-English reason, flashing alerts, and a history chart of the meter against price. Black night-mode design with sky-blue and pink accents; a crypto sentiment gauge or fear-and-greed style meter.">
+<meta name="claude:search" content="A live dark-mode dashboard, with a section on US spot ETH ETF flows, scoring Ethereum's market regime from 0 (extremely bearish) to 100 (extremely bullish), recalculated after every hourly close. It shows a large gauge, the six weighted parts, candlestick charts of market structure (higher highs, lower lows) per timeframe, every indicator including ETF flows with a plain-English reason, flashing alerts, and a history chart of the meter against price. Black night-mode design with sky-blue and pink accents; a crypto sentiment gauge or fear-and-greed style meter.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -38,7 +38,7 @@ button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:2px soli
 </style>
 <header class="top"><div class="wrap">
   <div class="brand">ETH <span>Bull/Bear</span> Meter</div>
-  <nav class="nav"><a href="#meter">Meter</a><a href="#now">Right now</a><a href="#structure">Structure</a><a href="#indicators">Indicators</a><a href="#alerts">Alerts</a><a href="#history">History</a><a href="#methodology">Methodology</a></nav>
+  <nav class="nav"><a href="#meter">Meter</a><a href="#now">Right now</a><a href="#etf">ETF flows</a><a href="#structure">Structure</a><a href="#indicators">Indicators</a><a href="#alerts">Alerts</a><a href="#history">History</a><a href="#methodology">Methodology</a></nav>
   <div class="seg" role="group" aria-label="Meter version"><button id="bv1" aria-pressed="true" title="Parts A–E, backtested">v1 backtested</button><button id="bv2" aria-pressed="false" title="Adds part F sentiment, provisional">v2 + sentiment</button></div>
   <div class="px" aria-live="polite"><b><span class="live" id="livedot"></span><span id="pxv">–</span></b><small id="pxs">loading price…</small></div>
 </div></header>
@@ -102,6 +102,28 @@ button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:2px soli
   <div><h2>Right now</h2><p class="nowlead" id="nlead"></p><p class="nowbody" id="nbody"></p><p class="nownote" id="nnote"></p></div>
   <div><div class="ladh"><span>Price ladder: resistance above, support below</span></div><div class="lad" id="nlad"></div></div>
 </div></div></section>
+
+<style>
+.etfhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px;margin-bottom:6px}.etfhead .chipx{font-size:14px;font-weight:600;padding:4px 12px;border-radius:99px;border:1px solid var(--line)}
+.chipx.bear{color:var(--pink);border-color:rgba(255,92,138,.5)}.chipx.bull{color:var(--sky);border-color:rgba(143,211,255,.5)}
+.etft{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:14px 0}@media(min-width:900px){.etft{grid-template-columns:repeat(4,minmax(0,1fr))}}.etft b,.etft small{overflow-wrap:normal}
+.etft div{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.etft span{display:block;color:var(--mute);font-size:13px}
+.etft b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;margin:2px 0}.etft small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35}
+.etftext{max-width:85ch;margin:4px 0 16px}
+.ebars{position:relative;height:200px;display:flex;align-items:stretch;gap:2px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px}
+.ebars i{flex:1;position:relative;min-width:2px}.ebars i::before{content:"";position:absolute;left:0;right:0;border-radius:2px;background:var(--c);top:var(--t);height:var(--h)}
+.ebars i:hover::before{outline:1px solid var(--ink)}.ebars .zero{position:absolute;left:10px;right:10px;height:1px;background:var(--mute);opacity:.6;pointer-events:none}
+.eaxis{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;margin-top:6px}.etip{min-height:20px;color:var(--mute);font-size:13px;margin-top:4px}
+</style>
+<section id="etf"><div class="wrap">
+  <div class="etfhead"><h2 style="margin:0">ETF flows</h2><span class="chipx" id="etflabel"></span></div>
+  <p class="lede" style="margin-bottom:0">Net daily flows into all US spot ETH ETFs (Farside Investors). Each day's total counts in the meter from 13:30 IST the next day.</p>
+  <div class="etft" id="etftiles"></div>
+  <p class="etftext" id="etftext"></p>
+  <div class="ebars" id="ebars" role="img" aria-label="Daily ETF net flows, last 90 trading days"></div>
+  <div class="eaxis"><span id="ebfrom"></span><span>daily net flow, last 90 trading days · hover a bar</span><span id="ebto"></span></div>
+  <div class="etip" id="etip"></div>
+</div></section>
 
 <style>
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}.tabs button{border:1px solid var(--line);background:var(--bg2);border-radius:999px;padding:9px 16px;min-height:44px;font-size:15px;color:var(--mute)}
@@ -548,11 +570,40 @@ function renderChg() {
     c.parts.map(r => `<div class="cr"><div>${esc(r.part)} · ${esc(r.name)}${r.note ? ` <span class="muted">(${esc(r.note)})</span>` : ''}${r.inputs.length ? '<ul>' + r.inputs.map(x => `<li>${esc(x.what)}</li>`).join('') + '</ul>' : ''}</div><b class="${r.points > 0 ? 'bull' : r.points < 0 ? 'bear' : 'muted'}">${r.points > 0 ? '+' : r.points < 0 ? '−' : ''}${Math.abs(r.points).toFixed(1)}</b></div>`).join('');
 }
 $('chg').addEventListener('click', e => { const b = e.target.closest('[data-chg]'); if (!b) return; openChg = openChg === b.dataset.chg ? null : b.dataset.chg; renderLatest(); });
+
+function renderEtf() {
+  const e = L && L.etf; $('etf').hidden = !e; if (!e) return;
+  const m = x => (x > 0 ? '+\u2060' : x < 0 ? '−\u2060' : '') + '$' + (Math.abs(x) >= 100 ? Math.round(Math.abs(x)).toLocaleString('en-US') : Math.abs(x).toFixed(1)) + 'm';
+  const k = x => (x > 0 ? '+\u2060' : x < 0 ? '−\u2060' : '') + (Math.abs(x) / 1000).toFixed(1) + 'k\u00a0ETH';
+  const cls = x => x > 0 ? 'bull' : x < 0 ? 'bear' : '';
+  const dfmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
+  const lt = e.latest, cf = new Date(e.latest.counted_from);
+  $('etflabel').textContent = e.label; $('etflabel').className = 'chipx ' + e.tone;
+  const sk = e.streak, mt = e.meter;
+  const tiles = [
+    ['Latest day · ' + dfmt(lt.date), m(lt.usd), lt.usd, `${k(lt.eth)} · ${lt.counted ? 'counted in the meter' : 'counts from ' + fmtT(lt.counted_from, 'Asia/Kolkata') + ' IST'}`],
+    ['Last 7 days', m(e.w7.usd), e.w7.usd, `${k(e.w7.eth)} · ${e.w7.days} trading days · ${m(e.avg7)}/day`],
+    ['Last 30 days', m(e.w30.usd), e.w30.usd, `${k(e.w30.eth)} · ${m(e.avg30)}/day`],
+    ['30 days before that', m(e.prev30.usd), e.prev30.usd, `${k(e.prev30.eth)} · and ${m(e.prev60.usd)} the 30 days before`],
+    ['Streak', Math.abs(sk.days) >= 2 ? `${Math.abs(sk.days)} days ${sk.days < 0 ? 'out' : 'in'}` : 'None', sk.days >= 2 ? 1 : sk.days <= -2 ? -1 : 0, Math.abs(sk.days) >= 2 ? `${m(sk.usd)} · ${k(sk.eth)}` : 'last days mixed'],
+    ['In the meter (v2 only)', mt.points == null ? 'not scored' : (mt.points > 0 ? '+' : mt.points < 0 ? '−' : '') + Math.abs(mt.points).toFixed(1) + ' pts', mt.points || 0, mt.share == null ? '' : `weight ${mt.share}% now · max ±${mt.max_points} pts · G1 ${mt.G1 ?? '–'}, G2 ${mt.G2 ?? '–'}`],
+    ['Since launch', m(e.since_launch.usd), e.since_launch.usd, 'cumulative from ' + dfmt(e.since_launch.since).replace(/^\w+ /, '') + ' ' + e.since_launch.since.slice(0, 4)],
+  ];
+  $('etftiles').innerHTML = tiles.map(([a, b, v, c]) => `<div><span>${esc(a)}</span><b class="${cls(v)}">${esc(b)}</b><small>${esc(c)}</small></div>`).join('');
+  $('etftext').textContent = e.text;
+  const d = e.daily, mx = Math.max(...d.map(x => Math.abs(x[1])), 1), H = 180, pos = Math.max(...d.map(x => x[1]), 0), neg = Math.min(...d.map(x => x[1]), 0);
+  const span = (pos - neg) || 1, zero = pos / span * H;
+  $('ebars').innerHTML = `<div class="zero" style="top:${10 + zero}px"></div>` + d.map(([t, v], i) => {
+    const h = Math.max(1, Math.abs(v) / span * H), top = v >= 0 ? zero - h : zero;
+    return `<i data-i="${i}" title="${esc(dfmt(t))}: ${esc(m(v))}" style="--c:${v >= 0 ? SKY : PINK};--t:${top}px;--h:${h}px"></i>`; }).join('');
+  $('ebfrom').textContent = dfmt(d[0][0]); $('ebto').textContent = dfmt(d[d.length - 1][0]);
+}
+$('ebars').addEventListener('pointermove', ev => { const b = ev.target.closest('i'); if (!b || !L || !L.etf) return; const [t, v] = L.etf.daily[+b.dataset.i]; $('etip').textContent = `${new Date(t + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'})}: ${(v > 0 ? '+' : v < 0 ? '−' : '')}$${Math.abs(v).toFixed(1)}m`; });
 const get = n => fetch(`data/${n}.json?t=${Math.floor(Date.now() / 60000)}`).then(r => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
 async function load() {
   try {
     [L, H, A] = await Promise.all([get('latest'), get('history'), get('alerts')]);
-    renderLatest(); renderNow(); renderEvents(); draw(); renderPx();
+    renderLatest(); renderNow(); renderEtf(); renderEvents(); draw(); renderPx();
     S = await get('structure').catch(() => null); renderStructure();
     V = await get('validation').catch(() => null); renderValidation();
   } catch (e) {

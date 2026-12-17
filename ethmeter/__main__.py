@@ -152,7 +152,7 @@ def cmd_snapshot(a):
     etf = read_etf(a.etf_csv) if a.etf_csv else None
     out = core.compute(h, etf=etf)
     meta = {"fg_source": "none (CSV snapshot)", "funding_source": "none (CSV snapshot)",
-            "etf_source": "Farside Investors (CSV)" if etf is not None else "none",
+            "etf_source": "Farside Investors (CSV)" if etf is not None else "none", "etf_flows": etf, "price": h.close,
             "hl_funding": pd.Series(dtype=float), "binance_funding": pd.Series(dtype=float)}
     end = h.index[-1] + pd.Timedelta(hours=1)
     note = (f"Snapshot from {a.csv.split('/')[-1]}: data up to {end:%d %b %Y %H:%M} UTC. "
