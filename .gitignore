@@ -1,0 +1,6 @@
+eth.db
+__pycache__/
+*.csv
+site/data/
+!site/data/.gitkeep
+!data/eth_etf_flows.csv

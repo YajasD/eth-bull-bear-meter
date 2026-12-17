@@ -1,0 +1,80 @@
+name: ETH meter hourly
+
+on:
+  schedule:
+    - cron: "1 * * * *"        # minute 1 of every hour, UTC. GitHub can start scheduled runs a few minutes late.
+  workflow_dispatch:            # "Run workflow" button: first run, or a manual refresh
+
+permissions:
+  contents: write               # save the database to the `data` branch; monthly keep-alive commit
+  pages: write
+  id-token: write
+
+concurrency:
+  group: eth-meter
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore database from the data branch
+        run: |
+          mkdir -p site/data
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            git show FETCH_HEAD:eth.db.gz | gunzip > eth.db
+            git show FETCH_HEAD:validation.json > site/data/validation.json 2>/dev/null || true
+            echo "restored database ($(du -h eth.db | cut -f1))"
+          else
+            echo "first run: building history from Binance spot (2019 onward) and loading ETF flows since launch"
+            python -m ethmeter import-etf --csv data/eth_etf_flows.csv
+          fi
+
+      - name: Hourly update (closed candles, funding, Fear & Greed, ETF flows; recompute; write site/data)
+        run: python -m ethmeter update
+        env:
+          SOSO_API_KEY: ${{ secrets.SOSO_API_KEY }}
+
+      - name: Save database to the data branch (one commit, force-pushed, so history does not grow)
+        run: |
+          tmp=$(mktemp -d)
+          gzip -c eth.db > "$tmp/eth.db.gz"
+          cp site/data/validation.json "$tmp/" 2>/dev/null || true
+          cd "$tmp"
+          git init -q -b data
+          git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" add .
+          git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" commit -qm "db $(date -u +%FT%H:%MZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Keep the schedule alive (GitHub pauses schedules on public repos after 60 quiet days)
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
+            date -u +%FT%H:%MZ > .github/keepalive
+            git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" commit -qam "keep-alive" || \
+              (git add .github/keepalive && git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" commit -qm "keep-alive")
+            git push -q origin HEAD
+          fi
+
+      - name: Fail (and e-mail the owner) if a data feed has been down for 3 runs
+        run: python -m ethmeter health

@@ -1,0 +1,136 @@
+"""SQLite storage. Thin functions: connection in, DataFrame/Series out."""
+from __future__ import annotations
+
+import sqlite3
+
+import numpy as np
+import pandas as pd
+
+from .core import INPUTS, PARTS
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS candles_1h (ts INTEGER PRIMARY KEY, open REAL, high REAL, low REAL, close REAL, volume REAL);
+CREATE TABLE IF NOT EXISTS fear_greed_daily (source TEXT, date TEXT, value REAL, PRIMARY KEY (source, date));
+CREATE TABLE IF NOT EXISTS funding (exchange TEXT, time INTEGER, rate REAL, PRIMARY KEY (exchange, time));
+CREATE TABLE IF NOT EXISTS etf_flows (source TEXT, date TEXT, flow_musd REAL, PRIMARY KEY (source, date));
+CREATE TABLE IF NOT EXISTS source_status (source TEXT PRIMARY KEY, last_ok TEXT, last_try TEXT, failures INTEGER, last_error TEXT);
+"""
+METER_COLS = (["close", "meter_v1", "meter_v2"] + [f"v1_{p}" for p in "ABCDE"] + [f"v2_{p}" for p in PARTS]
+              + list(INPUTS))
+
+
+def connect(path: str) -> sqlite3.Connection:
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    cols = ", ".join(f'"{c}" REAL' for c in METER_COLS)
+    con.execute(f"CREATE TABLE IF NOT EXISTS meter_hourly (ts INTEGER PRIMARY KEY, {cols})")
+    have = {r[1] for r in con.execute("PRAGMA table_info(meter_hourly)")}
+    for c in METER_COLS:  # databases made before a new part was added get the new columns
+        if c not in have:
+            con.execute(f'ALTER TABLE meter_hourly ADD COLUMN "{c}" REAL')
+    con.commit()
+    return con
+
+
+def _epoch(idx: pd.DatetimeIndex) -> np.ndarray:
+    return (idx.as_unit("s").asi8 if hasattr(idx, "as_unit") else idx.asi8 // 10**9).astype("int64")
+
+
+def _clean(x):
+    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else float(x)
+
+
+# candles ------------------------------------------------------------
+def upsert_candles(con, df: pd.DataFrame) -> int:
+    if df.empty:
+        return 0
+    rows = list(zip(_epoch(df.index).tolist(), *(df[c].astype(float).tolist() for c in ["open", "high", "low", "close", "volume"])))
+    con.executemany("INSERT OR REPLACE INTO candles_1h VALUES (?,?,?,?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def candles(con) -> pd.DataFrame:
+    df = pd.read_sql("SELECT * FROM candles_1h ORDER BY ts", con)
+    df.index = pd.to_datetime(df.pop("ts"), unit="s")
+    return df
+
+
+def last_candle(con) -> pd.Timestamp | None:
+    (t,) = con.execute("SELECT MAX(ts) FROM candles_1h").fetchone()
+    return None if t is None else pd.to_datetime(t, unit="s")
+
+
+# fear & greed -------------------------------------------------------
+def upsert_fg(con, source: str, s: pd.Series) -> int:
+    rows = [(source, d.strftime("%Y-%m-%d"), float(v)) for d, v in s.dropna().items()]
+    con.executemany("INSERT OR REPLACE INTO fear_greed_daily VALUES (?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def fg(con, source: str) -> pd.Series:
+    df = pd.read_sql("SELECT date, value FROM fear_greed_daily WHERE source=? ORDER BY date", con, params=(source,))
+    return pd.Series(df.value.to_numpy(), pd.to_datetime(df.date), dtype=float)
+
+
+# ETF flows ----------------------------------------------------------
+def upsert_etf(con, source: str, s: pd.Series) -> int:
+    rows = [(source, d.strftime("%Y-%m-%d"), float(v)) for d, v in s.dropna().items()]
+    con.executemany("INSERT OR REPLACE INTO etf_flows VALUES (?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def etf(con, source: str) -> pd.Series:
+    df = pd.read_sql("SELECT date, flow_musd FROM etf_flows WHERE source=? ORDER BY date", con, params=(source,))
+    return pd.Series(df.flow_musd.to_numpy(), pd.to_datetime(df.date), dtype=float)
+
+
+# funding ------------------------------------------------------------
+def upsert_funding(con, exchange: str, s: pd.Series) -> int:
+    rows = [(exchange, int(t), float(v)) for t, v in zip(_epoch(s.index).tolist(), s.tolist())]
+    con.executemany("INSERT OR REPLACE INTO funding VALUES (?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def funding(con, exchange: str) -> pd.Series:
+    df = pd.read_sql("SELECT time, rate FROM funding WHERE exchange=? ORDER BY time", con, params=(exchange,))
+    return pd.Series(df.rate.to_numpy(), pd.to_datetime(df.time, unit="s"), dtype=float)
+
+
+# meter history (append-only: a reading is never rewritten) -----------
+def append_meter(con, df: pd.DataFrame) -> int:
+    (last,) = con.execute("SELECT MAX(ts) FROM meter_hourly").fetchone()
+    if last is not None:
+        df = df[_epoch(df.index) > last]
+    if df.empty:
+        return 0
+    cols = ", ".join(f'"{c}"' for c in METER_COLS)
+    q = f"INSERT OR IGNORE INTO meter_hourly (ts, {cols}) VALUES ({', '.join('?' * (len(METER_COLS) + 1))})"
+    vals = df.reindex(columns=METER_COLS).to_numpy(dtype=float)
+    con.executemany(q, [(int(t), *map(_clean, row)) for t, row in zip(_epoch(df.index).tolist(), vals.tolist())])
+    con.commit()
+    return len(df)
+
+
+def meter_history(con) -> pd.DataFrame:
+    df = pd.read_sql("SELECT * FROM meter_hourly ORDER BY ts", con)
+    df.index = pd.to_datetime(df.pop("ts"), unit="s")
+    return df
+
+
+# source health ------------------------------------------------------
+def record(con, source: str, ok: bool, error: str = "") -> None:
+    now = pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+    row = con.execute("SELECT failures, last_ok FROM source_status WHERE source=?", (source,)).fetchone()
+    fails = 0 if ok else (row[0] if row else 0) + 1
+    last_ok = now if ok else (row[1] if row else None)
+    con.execute("INSERT OR REPLACE INTO source_status VALUES (?,?,?,?,?)", (source, last_ok, now, fails, error[:300]))
+    con.commit()
+
+
+def status(con) -> dict:
+    return {s: {"last_ok": lo, "last_try": lt, "failures": f, "error": e}
+            for s, lo, lt, f, e in con.execute("SELECT * FROM source_status")}

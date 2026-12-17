@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETH Bull/Bear Meter</title>
+<meta name="claude:search" content="A live dark-mode dashboard scoring Ethereum's market regime from 0 (extremely bearish) to 100 (extremely bullish), recalculated after every hourly close. It shows a large gauge, the six weighted parts, candlestick charts of market structure (higher highs, lower lows) per timeframe, every indicator including ETF flows with a plain-English reason, flashing alerts, and a history chart of the meter against price. Black night-mode design with sky-blue and pink accents; a crypto sentiment gauge or fear-and-greed style meter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000000;--bg2:#0c0e11;--bg3:#171a1f;--line:#24282f;--ink:#f3f5f7;--mute:#9aa4b0;--sky:#8fd3ff;--pink:#ff5c8a;--amber:#ffd27a;--neutral:#6f8aa6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0;font-weight:600}h2{font-size:clamp(26px,3.4vw,36px);font-weight:300;margin-bottom:6px}
+a{color:var(--sky)}pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em;color:var(--sky)}html{scroll-padding-top:72px;scroll-behavior:smooth}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+section{padding:44px 0;border-top:1px solid var(--line)}.lede{color:var(--mute);margin:0 0 22px;max-width:70ch}
+button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.bull{color:var(--sky)}.bear{color:var(--pink)}.muted{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=(c.closest('table').rows[0].cells[i]?.textContent||'').replace(/ \(.*/,'')}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.9);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:18px;min-height:60px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:17px;white-space:nowrap}.brand span{color:var(--sky)}
+.nav{display:flex;gap:4px;overflow-x:auto;flex:1}@media(max-width:760px){.nav{order:3;flex-basis:100%;margin:0 -8px}.top{position:static}}.nav a{flex:none;color:var(--mute);text-decoration:none;padding:10px 10px;border-radius:8px;white-space:nowrap;font-size:15px}.nav a:hover{color:var(--ink);background:var(--bg3)}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:999px;color:var(--mute);font-size:14px;min-height:38px}
+.seg button[aria-pressed=true]{background:var(--sky);color:#06203a;font-weight:600}
+.px{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}.px b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px}.px small{font-size:12px;color:var(--mute);white-space:nowrap}
+.live{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none}.live.on{background:var(--sky);animation:p 1.6s infinite;color:var(--sky)}
+@media(max-width:760px){.px{order:1;margin-left:auto}.seg{order:2}}
+.banner{background:var(--amber);color:#2a1d00;font-size:14px;padding:8px 0}.banner[hidden]{display:none}
+</style>
+<header class="top"><div class="wrap">
+  <div class="brand">ETH <span>Bull/Bear</span> Meter</div>
+  <nav class="nav"><a href="#meter">Meter</a><a href="#now">Right now</a><a href="#structure">Structure</a><a href="#indicators">Indicators</a><a href="#alerts">Alerts</a><a href="#history">History</a><a href="#methodology">Methodology</a></nav>
+  <div class="seg" role="group" aria-label="Meter version"><button id="bv1" aria-pressed="true" title="Parts A–E, backtested">v1 backtested</button><button id="bv2" aria-pressed="false" title="Adds part F sentiment, provisional">v2 + sentiment</button></div>
+  <div class="px" aria-live="polite"><b><span class="live" id="livedot"></span><span id="pxv">–</span></b><small id="pxs">loading price…</small></div>
+</div></header>
+<div class="banner" id="sample" hidden><div class="wrap" id="sampleText">Preview with synthetic sample data, not real ETH prices. The live site fills from the hourly job.</div></div>
+<div class="banner" id="stale" hidden><div class="wrap" id="staleText"></div></div>
+
+<style>
+.hero{padding:30px 0 40px}.hero .wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.gauge{position:relative;max-width:620px;width:100%;margin:0 auto}.gauge svg{width:100%;height:auto;display:block}
+.readout{text-align:center;margin-top:-6px}.big{font-size:clamp(64px,10vw,112px);font-weight:300;line-height:1;letter-spacing:-.02em}
+.big small{font-size:.3em;color:var(--mute);font-weight:400}.blabel{font-size:clamp(20px,2.4vw,28px);font-weight:600;margin-top:4px}
+.meta{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;color:var(--mute);font-size:15px;margin-top:10px}
+.chg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:20px}
+.chg>div{min-width:0}
+.chg b{display:block;font-size:22px;font-weight:500}.chg span{font-size:13px;color:var(--mute)}
+.chg button{all:unset;box-sizing:border-box;display:block;width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;text-align:center;cursor:pointer;min-height:44px}
+.chg button:hover{border-color:#3a3f48}.chg button[aria-expanded=true]{border-color:var(--ink)}.chg button:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.chg .why{display:block;font-size:12.5px;color:var(--mute);margin-top:6px;line-height:1.35}.chg .chm{display:block;font-size:12px;color:var(--sky);margin-top:4px}
+@media(max-width:600px){.chg{grid-template-columns:minmax(0,1fr)}}
+.chgd{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;font-size:14px}.chgd[hidden]{display:none}
+.chgd h4{margin:0 0 6px;font-size:15px;font-weight:600}.chgd .px{color:var(--mute);font-size:13px;margin-bottom:8px}
+.cr{display:grid;grid-template-columns:minmax(0,1fr) 4.2em;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.cr b{text-align:right;font-variant-numeric:tabular-nums}.cr ul{margin:3px 0 0;padding-left:1.1em;color:var(--mute);font-size:13px}
+.parts h3{font-size:15px;color:var(--mute);font-weight:500;margin-bottom:10px}
+.prow{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.prow .nm{font-size:15px}.prow .nm small{display:block;color:var(--mute);font-size:13px}
+.dbar{position:relative;height:14px;background:var(--bg2);border-radius:7px}.dbar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.dbar i{position:absolute;top:0;bottom:0;border-radius:7px}.pts{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.sum{display:flex;justify-content:space-between;padding-top:10px;color:var(--mute);font-size:14px}
+.prow.click{cursor:pointer;border-radius:8px}.prow.click:hover{background:var(--bg2)}
+.stag{display:inline-block;margin-top:5px;font-size:12.5px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}.stag.bull{border-color:rgba(143,211,255,.5);color:var(--sky)}.stag.bear{border-color:rgba(255,92,138,.5);color:var(--pink)}
+</style>
+<section class="hero" id="meter" style="border-top:0"><div class="wrap">
+  <div>
+    <div class="gauge"><svg id="gauge" viewBox="-50 0 700 330" role="img" aria-label="Meter gauge"></svg></div>
+    <div class="readout">
+      <div class="big" id="mval">–<small>/100</small></div>
+      <div class="blabel" id="mlabel">Loading…</div>
+      <div class="meta"><span id="price"></span><span id="asof"></span></div>
+    </div>
+    <div class="chg" id="chg"></div>
+    <div class="chgd" id="chgd" hidden></div>
+  </div>
+  <div class="parts">
+    <h3 id="partsTitle">Parts: score from −1 to +1, contribution in meter points</h3>
+    <div id="parts"></div>
+    <div class="sum"><span>Meter = 50 + Σ contributions</span><span id="psum"></span></div>
+  </div>
+</div></section>
+
+<style>
+.now{padding:0 0 40px;border-top:0}.nowbox{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,2.5vw,28px)}
+@media(max-width:860px){.nowbox{grid-template-columns:minmax(0,1fr)}}
+.nowbox h2{font-size:clamp(22px,2.6vw,28px);font-weight:600;margin:0 0 10px}.nowlead{font-size:clamp(17px,1.8vw,19px);margin:0 0 10px}.nowbody{color:var(--ink);opacity:.9;margin:0}.nownote{color:var(--mute);font-size:13px;margin:12px 0 0}
+.lad{display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums}.lr{display:grid;grid-template-columns:5.2em 4.4em minmax(0,1fr);gap:10px;align-items:center;padding:7px 10px;border-radius:8px;font-size:14.5px}
+.lr b{font-weight:600}.lr .d{text-align:right}.lr .w{color:var(--mute);font-size:13px}
+.lr.resistance b,.lr.resistance .d{color:var(--pink)}.lr.support b,.lr.support .d{color:var(--sky)}.lr.price{background:var(--ink);color:#000;margin:4px 0}.lr.price .w{color:#333}
+.ladh{display:flex;justify-content:space-between;color:var(--mute);font-size:12.5px;padding:0 10px 4px}
+</style>
+<section class="now" id="now"><div class="wrap"><div class="nowbox">
+  <div><h2>Right now</h2><p class="nowlead" id="nlead"></p><p class="nowbody" id="nbody"></p><p class="nownote" id="nnote"></p></div>
+  <div><div class="ladh"><span>Price ladder: resistance above, support below</span></div><div class="lad" id="nlad"></div></div>
+</div></div></section>
+
+<style>
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}.tabs button{border:1px solid var(--line);background:var(--bg2);border-radius:999px;padding:9px 16px;min-height:44px;font-size:15px;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--ink);color:#000;border-color:var(--ink);font-weight:600}.tabs button b{font-weight:600;margin-left:6px}.tabs .bull b{color:var(--sky)}.tabs .bear b{color:var(--pink)}.tabs button[aria-selected=true] b{color:#000}
+.shead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;align-items:end;margin-bottom:12px}
+.stitle{font-size:clamp(24px,3vw,34px);font-weight:600}.stitle.bull{color:var(--sky)}.stitle.bear{color:var(--pink)}
+.ssum{color:var(--ink);max-width:80ch;margin:4px 0 0}.ssub{color:var(--mute);font-size:14px}
+.seq{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}.seq span{font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px;background:var(--bg3)}.seq .u{color:var(--sky)}.seq .d{color:var(--pink)}
+#sc{width:100%;height:clamp(340px,46vw,500px);display:block;touch-action:pan-y}
+.slegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:10px}.slegend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:3px;margin-right:6px}
+.how{color:var(--mute);font-size:14px;margin-top:12px;max-width:90ch}
+.story{font-size:clamp(19px,2.2vw,24px);line-height:1.35;margin:8px 0 6px;max-width:60ch}.ctx{color:var(--mute);margin:0 0 20px;max-width:75ch}
+.flh{font-size:17px;font-weight:600;margin:0 0 8px}.flh span{font-weight:400;font-size:13px;color:var(--mute);margin-left:8px}
+.fl{display:grid;grid-template-columns:1.4em minmax(0,1fr) 5.5em 4.6em minmax(0,9em);gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+.fl .ok{color:var(--sky);font-weight:700}.fl .no{color:var(--mute)}.fl .lv{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}.fl .ds{text-align:right;font-variant-numeric:tabular-nums;color:var(--pink)}.fl .ds.m{color:var(--sky)}
+.fl .pt{color:var(--mute);font-size:13px}.fl small{display:block;color:var(--mute);font-size:12.5px}
+@media(max-width:600px){.fl{grid-template-columns:1.4em minmax(0,1fr) auto}.fl .ds,.fl .pt{grid-column:2/-1}.fl .ds{text-align:left}}
+.hyp{background:var(--bg2);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:12px;padding:14px 16px;margin:16px 0 10px;max-width:90ch}
+.swd{margin:8px 0 0;color:var(--mute)}.swd summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:center}.swd b{color:var(--ink);margin-left:6px}
+</style>
+<section id="structure"><div class="wrap">
+  <h2>Market structure</h2>
+  <p class="lede">Why each timeframe reads bullish or bearish, in plain terms, and what would have to happen for it to turn. Long term = weekly candles (part A), medium term = daily (part B), short term = 4h (part C). The verdict is the part's meter score; the swing structure underneath is extra context and does not change the score.</p>
+  <div class="tabs" role="tablist" id="stabs"></div>
+  <div class="thesis">
+    <div>
+      <div class="stitle" id="stag"></div>
+      <p class="story" id="sstory"></p>
+      <p class="ctx" id="sctx"></p>
+      <h3 class="flh">What would turn it bullish <span>levels at today's values · meter points are v1</span></h3>
+      <div id="sflips"></div>
+      <p class="hyp" id="shyp"></p>
+    </div>
+  </div>
+  <details class="swd"><summary>Swing structure: <b id="sswtag"></b></summary><p class="ssum" id="ssum"></p><div class="seq" id="sseq"></div></details>
+  <div class="ssub" id="slabel" style="margin:14px 0 8px"></div>
+  <div class="chart"><canvas id="sc"></canvas><div class="tip" id="stip"></div></div>
+  <div class="slegend" id="sleg"></div>
+  <p class="how">A swing high is a candle whose high beats the <span id="spiv"></span> candles on each side; a swing low, the same for lows. A swing is only confirmed after those later candles close, so nothing here looks ahead. HH = higher high, HL = higher low, LH = lower high, LL = lower low. Dashed lines mark the last swing high and low; a close beyond them is a break of structure. The faded last candle is still forming.</p>
+</div></section>
+
+<style>
+.alist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px}
+.al{border-radius:14px;padding:16px 18px;background:var(--bg2);border:1px solid var(--line);border-left-width:5px}
+.al.bull{border-left-color:var(--sky)}.al.bear{border-left-color:var(--pink)}.al.info{border-left-color:#c9b6ff}.al.warn{border-left-color:var(--amber)}
+.al h3{font-size:18px;color:var(--ink);display:flex;gap:10px;align-items:center}.al p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.al .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--bg3);color:var(--mute);font-weight:500;margin-left:auto;white-space:nowrap}
+.pulse{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none;animation:p 1.6s infinite}
+.al.bull .pulse{color:var(--sky)}.al.bear .pulse{color:var(--pink)}.al.info .pulse{color:#c9b6ff}.al.warn .pulse{color:var(--amber)}
+@keyframes p{0%{box-shadow:0 0 0 0 currentColor}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.none{color:var(--mute);background:var(--bg2);border-radius:14px;padding:16px 18px}
+</style>
+<section id="alerts"><div class="wrap">
+  <h2>Active alerts</h2>
+  <p class="lede">Badges switch on when a historically meaningful setup appears and stay while it holds. Each shows its trigger, the backtest evidence and how much to trust it.</p>
+  <div class="alist" id="alist"></div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:10px 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500;font-size:13px}
+.grp td{background:var(--bg2);font-weight:600;color:var(--sky);font-size:14px;padding:8px}
+.sc{display:flex;align-items:center;gap:8px;min-width:120px}.sc .dbar{flex:1;height:10px;min-width:60px}.sc b{width:3.4em;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+td.id{color:var(--mute);font-variant-numeric:tabular-nums;width:3em}td.cv{font-weight:600;font-variant-numeric:tabular-nums;width:30%}td.rs .why{color:var(--ink)}td.rs small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}.chip{font-size:13px;padding:6px 11px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}.chip.on{background:var(--sky);color:#06203a;border-color:var(--sky);font-weight:600}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack tr.grp{padding:0}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:13px}.stack td:empty{display:none}.stack .grp td{padding:8px;}.stack .grp td::before{display:none}}
+</style>
+<section id="indicators"><div class="wrap">
+  <h2>Every indicator, explained</h2>
+  <p class="lede">Each input is scored from −1 (bearish) to +1 (bullish); a part's score is the plain average of its inputs. "N-day" windows are rolling N×24 hourly candles, so they move a little every hour.</p>
+  <p class="muted" id="closeline" style="margin:-8px 0 14px;font-size:15px"></p>
+  <table class="stack"><thead><tr><th>ID</th><th>Input</th><th id="curhead">Current value</th><th>Score</th><th>Explanation</th></tr></thead><tbody id="itab"></tbody></table>
+  <div class="chips" id="esigns" aria-label="Reversal signs"></div>
+  <p class="muted" id="f3" style="font-size:14px;margin-top:14px"></p>
+</div></section>
+
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.chart{position:relative;background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:8px}
+#hc{width:100%;height:clamp(360px,52vw,520px);display:block;touch-action:pan-y}
+.tip{position:absolute;pointer-events:none;background:#111418;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.4;white-space:nowrap;display:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:10px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.evs{margin-top:22px}.ev{display:grid;grid-template-columns:12em minmax(0,1fr) auto;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;align-items:center}
+.ev .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:8px}.ev time{color:var(--mute);font-variant-numeric:tabular-nums}.ev .d{color:var(--mute);font-size:13px;text-align:right}
+@media(max-width:600px){.ev{grid-template-columns:minmax(0,1fr)}.ev .d{text-align:left}}
+.more{margin-top:12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px}
+</style>
+<section id="history"><div class="wrap">
+  <h2>Meter vs price over time</h2>
+  <p class="lede">Top: ETH close (log scale). Bottom: the meter with its five bands. Markers show when alerts fired.</p>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="Range"><button data-r="30" aria-pressed="false">30d</button><button data-r="365" aria-pressed="true">1y</button><button data-r="all" aria-pressed="false">All</button></div>
+    <div class="legend"><span><i style="background:var(--ink)"></i>ETH</span><span><i style="background:var(--sky)"></i>Meter</span><span><i style="background:var(--sky)"></i>▲ bullish alert</span><span><i style="background:var(--pink)"></i>▼ bearish alert</span></div>
+  </div>
+  <div class="chart"><canvas id="hc"></canvas><div class="tip" id="tip"></div></div>
+  <div class="evs"><h3 style="font-size:20px;font-weight:500;margin-bottom:6px">Alert history</h3><div id="evs"></div><button class="more" id="more">Show more</button></div>
+</div></section>
+
+<style>
+.meth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 48px}@media(max-width:860px){.meth{grid-template-columns:minmax(0,1fr)}}
+.meth h3{font-size:20px;font-weight:500;margin:0 0 8px}.meth p,.meth li{color:var(--mute);font-size:15px}.meth ul{padding-left:1.1em;margin:6px 0}
+.formula{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:18px;text-align:center;color:var(--ink)}
+.bands{display:flex;border-radius:10px;overflow:hidden;font-size:12px;text-align:center;margin-top:10px}.bands div{flex:1;padding:8px 2px;color:#06203a;font-weight:600}
+.w{display:grid;grid-template-columns:minmax(0,1fr) 3em 3em;gap:4px 12px;font-size:15px}.w b{text-align:right;font-weight:500}.w .h{color:var(--mute);font-size:13px}
+.vt td,.vt th{padding:7px 6px;font-variant-numeric:tabular-nums}.vt td:not(:first-child),.vt th:not(:first-child){text-align:right}
+.caveat{background:rgba(255,92,138,.1);border:1px solid rgba(255,92,138,.4);border-radius:14px;padding:16px 20px}
+.caveat li{color:var(--ink)}
+</style>
+<section id="methodology"><div class="wrap">
+  <h2>Methodology</h2>
+  <p class="lede">Designed and backtested on Binance ETHUSDT 1h candles, Jan 2021 – Dec 2026. Recomputed at minute 1 of every UTC hour using only fully closed candles. Research, not financial advice.</p>
+  <div class="meth">
+    <div>
+      <h3>Formula</h3>
+      <div class="formula">meter = 50 + 50 × Σ(weight × part score) ÷ Σ(weight)</div>
+      <div class="bands" id="bandbar"></div>
+      <h3 style="margin-top:24px">Part weights</h3>
+      <div class="w" id="wtab"></div>
+      <p>v1 (parts A–E) is the validated meter. v2 keeps v1's weights and adds part F (Fear &amp; Greed and funding, contrarian at extremes only) and part G (US spot ETH ETF flows); both are provisional. *In v2, part E only carries its weight in a deep drawdown (25%+ below the 90-day high), the only time it can score, so the meter can use the full 0–100 range; in v1 it always counts, as backtested. When a part's data is missing or stale, it is left out and the other weights are rescaled.</p>
+      <h3 style="margin-top:24px">Changes tested on 16 Dec 2026</h3>
+      <ul><li><b>Dynamic E (adopted in v2):</b> full history 2020–26, correlation with the next 30 days 0.155 → 0.160 and the hold-when-≥60 rule +51.5% → +57.7% a year with the same −43% drawdown. Over the shorter ETF period, combined with G, the rule result was mixed (sensitive to the threshold), so it stays v2-only.</li><li><b>ETF flows in ETH (adopted):</b> correlation 0.150 → 0.154 (G1), 0.222 → 0.230 (G2); the thresholds mean the same amount of ETH at any price.</li><li><b>Rejected:</b> ETH/BTC 28-day strength (−0.03 overall, sign flips between 2020–23 and 2024–26); an ETHA-only flow signal (adds nothing beyond total flows); replacing B5 with RSI or a 200-day EMA (mixed, and the 200-day EMA duplicates A1); reweighting v2 below v1's weights (worse trading rule).</li></ul>
+      <h3 style="margin-top:24px">Part G: ETF flows</h3>
+      <ul><li>Flows are converted to ETH (US$ ÷ that day's ETH close) so the thresholds mean the same amount of ETH at any price.</li><li><b>G1 streak:</b> consecutive trading days of net outflows (or inflows) across all US spot ETH ETFs. 3+ days totalling 60k+ ETH scores −1 (+1 for inflows); 2+ days and 40k+ ETH scores −0.5 (+0.5). Days under 4k ETH neither extend nor break a streak. (At $2,500 that is about $150m, $100m and $10m.)</li><li><b>G2 momentum:</b> tanh(5-day net flow ÷ 120k ETH), from −1 to +1.</li><li>A day's total is used from 12:00 UTC the next day, after Farside completes its table; it goes stale after 5 days without a new trading day.</li><li>Tested Jul 2024 – Dec 2026: correlation with the next 30-day return +0.15 (G1) and +0.22 (G2), against +0.12 for meter v1 over the same period. Outflow streaks were the stronger signal: 29 streaks averaged −10.8% over the next 30 days. Adding G at weight 10 lifted the meter's correlation from 0.116 to 0.130 and the long-when-≥60 rule from +5% to +9% a year; heavier weights hurt the rule. Short history, so treat it as provisional.</li></ul>
+      <h3 style="margin-top:24px">Timing (no lookahead)</h3>
+      <ul><li>4h values count only after their 4h candle closes (UTC 00, 04, 08…).</li><li>Fear &amp; Greed is used from the day after it is published; funding after its settlement time.</li><li>About 200 days of history are needed before the first reading (200-day SMA).</li><li>Missing hours are forward-filled.</li></ul>
+      <h3 style="margin-top:24px">Data sources</h3>
+      <ul><li>ETHUSDT 1h candles: Binance spot public market data.</li><li>Fear &amp; Greed: ethereumfear.com (daily) once 30 days are logged; until then alternative.me's crypto index as a proxy.</li><li>Funding: Binance USDⓈ-M ETHUSDT perp; OKX, Bybit or Hyperliquid as fallbacks.</li><li>ETF flows: Farside Investors' daily US spot ETH ETF table (US$m), read every run; SoSoValue as an optional fallback.</li></ul>
+      <p id="srcstat"></p>
+    </div>
+    <div>
+      <h3>Validation: next-30-day ETH return by band</h3>
+      <p id="vnote"></p>
+      <div class="scroll"><table class="vt" id="vtab"></table></div>
+      <h3 style="margin-top:24px">Long-only when meter ≥ 60</h3>
+      <div class="scroll"><table class="vt" id="ltab"></table></div>
+      <h3 style="margin-top:24px">Reference results (research, v1, Jul 2021 – Nov 2026)</h3>
+      <div class="scroll"><table class="vt"><thead><tr><th>Band</th><th>% of time</th><th>Next 30d avg</th></tr></thead><tbody>
+        <tr><td>0–20</td><td>14.9%</td><td>−0.2%</td></tr><tr><td>20–40</td><td>21.3%</td><td>−0.5%</td></tr><tr><td>40–60</td><td>26.3%</td><td>+2.2%</td></tr><tr><td>60–80</td><td>20.1%</td><td>+1.6%</td></tr><tr><td>80–100</td><td>17.4%</td><td>+4.4%</td></tr></tbody></table></div>
+      <p>Correlation of the meter with the next 30-day return: 0.07 (weak). Strongest input: E (0.31 in 2021–23, 0.06 in 2024–26). Reweighting toward stronger inputs raised the correlation to 0.10 but worsened the trading rule, so the weights stay.</p>
+      <p>Excluded after testing (no edge on ETH): head &amp; shoulders, round-number levels, 1h Ichimoku.</p>
+    </div>
+  </div>
+  <div class="caveat" style="margin-top:32px">
+    <h3 style="font-size:20px;font-weight:500;margin-bottom:6px">Read this before using it</h3>
+    <ul>
+      <li>The meter describes the current trend regime; it is a weak short-term forecaster. Low readings mean ETH is falling, not that it is cheap.</li>
+      <li>Never short just because the meter is low (long ≥ 60 / short ≤ 40 had a −71% max drawdown). Never apply leverage to meter signals (≥ 80 at 3x: −71% drawdown; a daily +0.5% target at 3x went to zero).</li>
+      <li>One market, one period (ETH, 2021–2026), and many variants were tested: expect live results below the backtest.</li>
+      <li>Parts F and G are provisional: F until validated on full history, G because ETF flows only exist since July 2024.</li>
+      <li>This site is research, not financial advice.</li>
+    </ul>
+  </div>
+</div></section>
+
+<style>footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mute);font-size:14px}</style>
+<footer><div class="wrap">ETH Bull/Bear Meter · research tool, not financial advice · <span id="gen"></span></div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const SKY = '#8fd3ff', PINK = '#ff5c8a', BAND = ['#ff5c8a', '#d9799c', '#6f8aa6', '#7fb6db', '#8fd3ff'];
+const TONE = {bull: SKY, bear: PINK, info: '#c9b6ff', warn: '#ffd27a'};
+let L = null, H = null, A = null, V = null, ver = 'v1', range = '365';
+try { const s = localStorage.getItem('ethm-ver'); if (s === 'v1' || s === 'v2') ver = s; } catch (e) {}
+
+const fmtT = (iso, tz) => new Date(iso).toLocaleString('en-GB', {timeZone: tz, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
+const fmtD = t => new Date(t * 1000).toLocaleString('en-GB', {timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) + ' UTC';
+const sgn = (x, d = 2) => x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+const dbar = s => {
+  if (s == null) return '<div class="dbar"></div>';
+  const w = Math.abs(s) * 50, c = s >= 0 ? SKY : PINK;
+  return `<div class="dbar"><i style="${s >= 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${c}"></i></div>`;
+};
+
+function gauge(m) {
+  const cx = 300, cy = 300, r = 250, sw = 46;
+  const pt = (v, rr) => { const a = Math.PI * (1 - v / 100); return [cx + rr * Math.cos(a), cy - rr * Math.sin(a)]; };
+  let s = '';
+  [0, 20, 40, 60, 80].forEach((b, i) => {
+    const [x1, y1] = pt(b + .6, r), [x2, y2] = pt(b + 19.4, r);
+    s += `<path d="M${x1} ${y1} A${r} ${r} 0 0 1 ${x2} ${y2}" stroke="${BAND[i]}" stroke-width="${sw}" fill="none" opacity="${m != null && m >= b && m < b + 20 + (b === 80) ? 1 : .35}"/>`;
+  });
+  [0, 20, 40, 60, 80, 100].forEach(v => { const [x, y] = pt(v, r - sw / 2 - 18); s += `<text x="${x}" y="${y + 5}" fill="#9aa4b0" font-size="15" text-anchor="middle">${v}</text>`; });
+  const lab = [['Extremely bearish', 10], ['Bearish', 30], ['Neutral', 50], ['Bullish', 70], ['Extremely bullish', 90]];
+  lab.forEach(([t, v]) => { const [x, y] = pt(v, r + sw / 2 + 14); s += v === 10 || v === 90 ? `<text x="${x}" y="${y - 4}" fill="#9aa4b0" font-size="14" text-anchor="middle"><tspan x="${x}">Extremely</tspan><tspan x="${x}" dy="16">${t.split(' ')[1]}</tspan></text>` : `<text x="${x}" y="${y + 4}" fill="#9aa4b0" font-size="14" text-anchor="middle">${t}</text>`; });
+  if (m != null) {
+    const [nx, ny] = pt(m, r - 6), [bx1, by1] = pt(m + 50, 12), [bx2, by2] = pt(m - 50, 12);
+    s += `<polygon points="${nx},${ny} ${bx1},${by1} ${bx2},${by2}" fill="#fff"/><circle cx="${cx}" cy="${cy}" r="16" fill="#fff"/><circle cx="${cx}" cy="${cy}" r="6" fill="#000"/>`;
+  }
+  $('gauge').innerHTML = s;
+}
+
+function renderLatest() {
+  const d = L, v = d[ver];
+  $('sample').hidden = !d.sample && !d.note;
+  if (d.note) $('sampleText').textContent = d.note;
+  gauge(v.meter);
+  $('mval').innerHTML = `${v.meter == null ? '–' : v.meter.toFixed(1)}<small>/100</small>`;
+  $('mlabel').textContent = v.label;
+  $('mlabel').style.color = v.meter == null ? '' : BAND[Math.min(4, Math.floor(v.meter / 20))];
+  $('price').textContent = `ETH $${d.close.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+  $('asof').textContent = `Updated ${fmtT(d.as_of, 'UTC')} UTC · ${fmtT(d.as_of, 'Asia/Kolkata')} IST`;
+  $('chg').innerHTML = Object.entries(v.ago).map(([k, x]) => {
+    const dlt = x == null || v.meter == null ? null : v.meter - x, c = v.changes && v.changes[k];
+    return `<div><button type="button" data-chg="${k}" aria-expanded="${openChg === k}" aria-controls="chgd"><b class="${dlt > 0 ? 'bull' : dlt < 0 ? 'bear' : ''}">${dlt == null ? '–' : sgn(dlt, 1)}</b><span>vs ${k} ago (${x == null ? '–' : x.toFixed(0)})</span>${c ? `<span class="why">${esc(c.headline || c.summary)}</span><span class="chm">${openChg === k ? 'Hide details ▲' : 'What changed ▼'}</span>` : ''}</button></div>`;
+  }).join('');
+  renderChg();
+  const SK = {A: 'long', B: 'medium', C: 'short'};
+  $('parts').innerHTML = v.parts.map(p => { const st = d.structure && SK[p.id] && d.structure[SK[p.id]]; return `<div class="prow${st ? ' click' : ''}"${st ? ` data-tf="${SK[p.id]}" role="button" tabindex="0" title="Show ${SK[p.id]}-term structure chart"` : ''}><div class="nm">${p.id} · ${esc(p.name)}<small>weight ${p.weight}${p.active === false ? (p.score == null ? ' · no data' : ' · not counted now') : ''} · score ${sgn(p.score)}</small>${st ? `<span class="stag ${esc(st.tone)}">${esc(st.tag)} · why ›</span>` : ''}</div>${dbar(p.score)}<div class="pts ${p.points > 0 ? 'bull' : p.points < 0 ? 'bear' : ''}">${p.points == null ? 'n/a' : sgn(p.points, 1)}</div></div>`; }).join('');
+  const tot = v.meter == null ? 0 : v.meter - 50;
+  $('psum').textContent = `50 ${tot < 0 ? '−' : '+'} ${Math.abs(tot).toFixed(1)} = ${(50 + tot).toFixed(1)}`;
+  $('partsTitle').textContent = ver === 'v1' ? 'v1 parts (backtested): score −1…+1, contribution in meter points' : 'v2 parts (with provisional sentiment F): score −1…+1, contribution in points';
+
+  const al = d.alerts;
+  $('alist').innerHTML = al.length ? al.map(a => `<div class="al ${esc(a.tone)}"><h3><span class="pulse"></span>${esc(a.title)}${a.detail ? ` (${esc(a.detail)})` : ''}<span class="tag">${esc(a.confidence)}</span></h3><p><b style="color:var(--ink);font-weight:500">Trigger:</b> ${esc(a.trigger)}</p><p>${esc(a.evidence)}</p></div>`).join('') : '<div class="none">No alerts active this hour.</div>';
+
+  const parts = {A: 'A · Long-term trend', B: 'B · Medium-term trend', C: 'C · Short-term trend (4h)', D: 'D · Participation', E: 'E · Reversal from lows (bullish only)', F: 'F · Sentiment & positioning (provisional, v2 only)', G: 'G · ETF flows (provisional, v2 only)'};
+  let cur = '', rows = '';
+  d.inputs.forEach(i => {
+    if (i.part !== cur) { cur = i.part; rows += `<tr class="grp"><td colspan="5">${esc(parts[cur])}</td></tr>`; }
+    rows += `<tr><td class="id">${esc(i.id)}</td><td>${esc(i.name)}</td><td class="cv">${esc(i.current ?? i.value)}</td><td><div class="sc">${dbar(i.score)}<b class="${i.score > 0 ? 'bull' : i.score < 0 ? 'bear' : ''}">${sgn(i.score)}</b></div></td><td class="rs"><span class="why">${esc(i.reason)}</span></td></tr>`;
+  });
+  $('itab').innerHTML = rows;
+  $('curhead').textContent = `Current value (close ${fmtT(d.as_of, 'UTC')} UTC)`;
+  $('closeline').textContent = `Values from the last hourly close: ETH $${d.close.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} at ${fmtT(d.as_of, 'UTC')} UTC (${fmtT(d.as_of, 'Asia/Kolkata')} IST).`;
+  $('esigns').innerHTML = '<span class="chip" style="border:0;padding-left:0">Reversal signs:</span>' + d.e_signs.map(e => `<span class="chip ${e.on ? 'on' : ''}" title="${esc(e.name)}">${esc(e.id)} ${esc(e.name)}</span>`).join('');
+  $('f3').textContent = d.f3 ? `F3 (display only): 24h funding Hyperliquid ${d.f3.hyperliquid_24h}%/8h vs Binance ${d.f3.binance_24h}%/8h${d.f3.hyperliquid_24h > d.f3.binance_24h + 0.005 ? ' — on-chain longs more crowded' : ''}.` : '';
+
+  const fr = d.freshness, stale = [];
+  if (fr.candles.stale) stale.push(`price data last updated ${fmtT(fr.candles.last, 'UTC')} UTC`);
+  if (fr.fear_greed.stale) stale.push('Fear & Greed is stale or missing (F1 not scored)');
+  if (fr.funding.stale) stale.push('funding is stale or missing (F2 not scored)');
+  if (fr.etf && fr.etf.stale) stale.push('ETF flows are stale or missing (G not scored)');
+  $('stale').hidden = !stale.length || d.sample || !!d.note;
+  $('staleText').textContent = 'Data warning: ' + stale.join(' · ');
+  $('srcstat').textContent = `Now using: Fear & Greed from ${fr.fear_greed.source}; funding from ${fr.funding.source}; ETF flows from ${fr.etf ? fr.etf.source : 'none'}${fr.etf && fr.etf.last_day ? ' (latest complete day ' + fr.etf.last_day + ')' : ''}.`;
+  $('gen').textContent = `data generated ${fmtT(d.generated_at, 'UTC')} UTC`;
+  $('bv1').setAttribute('aria-pressed', ver === 'v1'); $('bv2').setAttribute('aria-pressed', ver === 'v2');
+
+  $('bandbar').innerHTML = d.bands.map((b, i) => `<div style="background:${BAND[i]}">${b[0]}–${b[1]}<br>${esc(b[2])}</div>`).join('');
+  const W1 = {A: 25, B: 25, C: 25, D: 10, E: 15, F: '–', G: '–'}, W2 = {A: 25, B: 25, C: 25, D: 10, E: '15*', F: 10, G: 10};
+  $('wtab').innerHTML = '<span class="h">Part</span><b class="h">v1</b><b class="h">v2</b>' + Object.keys(W2).map(k => `<span>${esc(parts[k].split(' (')[0])}</span><b>${W1[k]}</b><b>${W2[k]}</b>`).join('');
+}
+
+function renderValidation() {
+  if (!V) return;
+  const v = V[ver];
+  const spans = ['all', '2021-23', '2024-26'];
+  const pc = x => x == null ? '–' : sgn(x, 1) + '%';
+  $('vnote').textContent = ver === 'v2' ? `v2 is scored only where sentiment data exists (from ${v.coverage_from ? v.coverage_from.slice(0, 10) : 'n/a'}), so its sample is short.` : `Computed by the site's own job on the stored history (${V.start.slice(0, 10)} to ${V.end.slice(0, 10)}).`;
+  const by = {}; v.bands.forEach(r => { (by[r.band] = by[r.band] || {})[r.span] = r; });
+  $('vtab').innerHTML = `<thead><tr><th>Band</th>${spans.map(s => `<th>${s}</th>`).join('')}<th>% time</th><th>7d up</th></tr></thead><tbody>` +
+    Object.entries(by).map(([b, r]) => `<tr><td>${b}</td>${spans.map(s => `<td class="${(r[s]?.f30_avg ?? 0) > 0 ? 'bull' : (r[s]?.f30_avg ?? 0) < 0 ? 'bear' : ''}">${pc(r[s]?.f30_avg)}</td>`).join('')}<td>${r.all?.pct_time == null ? '–' : r.all.pct_time.toFixed(1) + '%'}</td><td>${r.all?.f7_up == null ? '–' : r.all.f7_up.toFixed(0) + '%'}</td></tr>`).join('') + '</tbody>';
+  const l = v.long_only || {};
+  $('ltab').innerHTML = l.rule ? `<thead><tr><th></th><th>Rule</th><th>Buy &amp; hold ETH</th></tr></thead><tbody>
+    <tr><td>Return per year</td><td>${pc(l.cagr)}</td><td>${pc(l.eth_cagr)}</td></tr>
+    <tr><td>2021–23 / 2024–26</td><td>${pc(l.cagr_2021_23)} / ${pc(l.cagr_2024_26)}</td><td></td></tr>
+    <tr><td>Max drawdown</td><td>${pc(l.max_dd)}</td><td>${pc(l.eth_max_dd)}</td></tr>
+    <tr><td>Time in market</td><td>${l.time_in_market?.toFixed(0)}%</td><td>100%</td></tr></tbody>` : '<tbody><tr><td>Not enough history yet.</td></tr></tbody>';
+}
+
+/* ---------- history chart ---------- */
+const cv = $('hc'), tip = $('tip');
+let geo = null;
+function series() {
+  if (!H) return [];
+  const col = ver === 'v1' ? 2 : 3;
+  let rows = range === 'all' || range === '365' && H.hourly.length < 24 * 360 ? H.daily : H.hourly;
+  if (range === '365') rows = H.hourly.length >= 24 * 360 ? H.hourly.filter((r, i) => i % 4 === 0) : rows;
+  const last = H.hourly.length ? H.hourly[H.hourly.length - 1][0] : 0;
+  const from = range === 'all' ? -Infinity : last - (+range) * 86400;
+  return rows.filter(r => r[0] >= from).map(r => ({t: r[0], p: r[1], m: r[col]}));
+}
+function draw() {
+  const pts = series(), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, Hh = cv.clientHeight;
+  cv.width = W * dpr; cv.height = Hh * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
+  if (pts.length < 2) { geo = null; return; }
+  const padL = 52, padR = 14, top1 = 10, h1 = Hh * .52, top2 = h1 + 34, h2 = Hh - top2 - 26;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, X = t => padL + (t - t0) / (t1 - t0) * (W - padL - padR);
+  const lp = pts.map(p => Math.log(p.p)), lmin = Math.min(...lp), lmax = Math.max(...lp);
+  const Y1 = p => top1 + (1 - (Math.log(p) - lmin) / (lmax - lmin || 1)) * h1, Y2 = m => top2 + (1 - m / 100) * h2;
+  g.font = '12px "Hanken Grotesk",system-ui'; g.fillStyle = '#9aa4b0';
+  // price grid
+  for (let i = 0; i <= 3; i++) { const v = Math.exp(lmin + (lmax - lmin) * i / 3), y = Y1(v); g.fillText(v >= 1000 ? '$' + (v / 1000).toFixed(1) + 'k' : '$' + v.toFixed(0), 4, y + 4); g.strokeStyle = 'rgba(154,164,176,.14)'; g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke(); }
+  // bands
+  for (let i = 0; i < 5; i++) { g.fillStyle = BAND[i] + '26'; g.fillRect(padL, Y2((i + 1) * 20), W - padL - padR, Y2(i * 20) - Y2((i + 1) * 20)); }
+  g.fillStyle = '#9aa4b0'; [0, 20, 40, 60, 80, 100].forEach(v => g.fillText(v, 18, Y2(v) + 4));
+  // price line
+  g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.t), Y1(p.p)) : g.moveTo(X(p.t), Y1(p.p))); g.stroke();
+  // meter line
+  g.strokeStyle = SKY; g.lineWidth = 1.6; g.beginPath(); let on = false;
+  pts.forEach(p => { if (p.m == null) { on = false; return; } on ? g.lineTo(X(p.t), Y2(p.m)) : g.moveTo(X(p.t), Y2(p.m)); on = true; }); g.stroke();
+  // alert markers
+  if (A) A.events.filter(e => e.start >= t0 && e.start <= t1 && (e.tone === 'bull' || e.tone === 'bear')).forEach(e => {
+    const x = X(e.start), up = e.tone === 'bull', y = up ? top2 + h2 + 12 : top2 - 10;
+    g.fillStyle = TONE[e.tone]; g.beginPath();
+    if (up) { g.moveTo(x, y - 7); g.lineTo(x - 5, y + 2); g.lineTo(x + 5, y + 2); } else { g.moveTo(x, y + 7); g.lineTo(x - 5, y - 2); g.lineTo(x + 5, y - 2); }
+    g.fill();
+  });
+  // time axis
+  g.fillStyle = '#9aa4b0'; const n = Math.max(2, Math.floor((W - padL) / 110));
+  for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, d = new Date(t * 1000); const s = (t1 - t0) > 86400 * 200 ? d.toLocaleDateString('en-GB', {month: 'short', year: '2-digit', timeZone: 'UTC'}) : d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}); const w = g.measureText(s).width; g.fillText(s, Math.min(W - padR - w, Math.max(padL, X(t) - w / 2)), Hh - 6); }
+  geo = {pts, X, Y1, Y2, padL, padR, W, t0, t1, top1, top2, h2};
+}
+function hover(ev) {
+  if (!geo) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  if (x < geo.padL) { tip.style.display = 'none'; return; }
+  const t = geo.t0 + (x - geo.padL) / (geo.W - geo.padL - geo.padR) * (geo.t1 - geo.t0);
+  let lo = 0, hi = geo.pts.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; geo.pts[mid].t < t ? lo = mid : hi = mid; }
+  const p = Math.abs(geo.pts[lo].t - t) < Math.abs(geo.pts[hi].t - t) ? geo.pts[lo] : geo.pts[hi];
+  tip.style.display = 'block';
+  tip.innerHTML = `${esc(fmtD(p.t))}<br>ETH <b>$${p.p.toLocaleString('en-US', {maximumFractionDigits: 2})}</b><br>Meter ${ver} <b style="color:${SKY}">${p.m == null ? '–' : p.m.toFixed(1)}</b>`;
+  const tx = Math.min(r.width - tip.offsetWidth - 8, Math.max(8, geo.X(p.t) + 12));
+  tip.style.left = tx + 'px'; tip.style.top = '12px';
+}
+cv.addEventListener('pointermove', hover); cv.addEventListener('pointerleave', () => tip.style.display = 'none');
+const ro = new ResizeObserver(draw); ro.observe(cv);
+
+let shown = 15;
+function renderEvents() {
+  if (!A) return;
+  const list = A.events.slice().reverse();
+  $('evs').innerHTML = list.slice(0, shown).map(e => `<div class="ev"><time>${esc(fmtD(e.start).replace(' UTC', ''))}</time><span><i class="dot" style="background:${TONE[e.tone] || '#fff'}"></i>${esc(e.title)}</span><span class="d">${e.end ? 'ended ' + esc(fmtD(e.end)) : 'active'}</span></div>`).join('') || '<div class="none">No alerts yet.</div>';
+  $('more').hidden = shown >= list.length;
+}
+$('more').addEventListener('click', () => { shown += 30; renderEvents(); });
+
+document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
+  range = b.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw();
+}));
+const setVer = v => { ver = v; try { localStorage.setItem('ethm-ver', v); } catch (e) {} if (L) renderLatest(); renderValidation(); draw(); };
+$('bv1').addEventListener('click', () => setVer('v1')); $('bv2').addEventListener('click', () => setVer('v2'));
+
+
+/* ---------- market structure ---------- */
+let S = null, tf = 'long';
+const TFN = {long: 'Long term', medium: 'Medium term', short: 'Short term'};
+const LC = ['#f3f5f7', '#ffd27a', '#c9b6ff'];
+const sc = $('sc'), stip = $('stip'); let sgeo = null;
+function renderStructure() {
+  if (!S) return;
+  const tone = k => ({Bullish: 'bull', Bearish: 'bear'})[S[k].thesis?.verdict] || 'info';
+  $('stabs').innerHTML = ['long', 'medium', 'short'].map(k => `<button role="tab" aria-selected="${k === tf}" class="${tone(k)}" data-k="${k}">${TFN[k]}<b>${esc(S[k].thesis ? S[k].thesis.verdict : S[k].tag)}</b></button>`).join('');
+  const v = S[tf], th = v.thesis || {};
+  $('stag').textContent = th.headline || `${TFN[tf]}: ${v.tag}`; $('stag').className = 'stitle ' + tone(tf);
+  $('sstory').textContent = th.story || ''; $('sctx').textContent = th.context || '';
+  $('shyp').textContent = th.hypothesis || ''; $('shyp').hidden = !th.hypothesis;
+  const f$ = x => '$' + Math.round(x).toLocaleString('en-US');
+  $('sflips').innerHTML = (th.flips || []).map(x => `<div class="fl"><span class="${x.met ? 'ok' : 'no'}">${x.met ? '✓' : '○'}</span><span>${esc(x.what)}<small>input ${esc(x.input)}${x.note ? ' · ' + esc(x.note) : ''}</small></span><span class="lv">${f$(x.level)}</span><span class="ds ${x.met ? 'm' : ''}">${x.met ? 'met' : (x.dist >= 0 ? '+' : '−') + Math.abs(x.dist * 100).toFixed(0) + '%'}</span><span class="pt">≈ +${x.points} meter pts</span></div>`).join('');
+  $('sswtag').textContent = v.tag;
+  $('slabel').textContent = `${v.label} · part ${v.part} of the meter`;
+  $('ssum').textContent = v.summary;
+  $('spiv').textContent = v.pivot_bars;
+  $('sseq').innerHTML = '<span style="background:none;color:var(--mute);padding-left:0;font-weight:400">Recent swings, oldest → newest:</span>' + (v.sequence || '').split(' · ').filter(Boolean).map(x => `<span class="${x === 'HH' || x === 'HL' ? 'u' : x === 'LH' || x === 'LL' ? 'd' : ''}">${esc(x)}</span>`).join('');
+  $('sleg').innerHTML = `<span><i style="background:${SKY}"></i>up candle</span><span><i style="background:${PINK}"></i>down candle</span>` + Object.keys(v.lines).map((n, i) => `<span><i style="background:${LC[i]}"></i>${esc(n)}</span>`).join('') + '<span><i style="background:repeating-linear-gradient(90deg,#9aa4b0 0 4px,transparent 4px 7px)"></i>last swing high / low</span><span><i style="background:#ffd27a"></i>peak/low the move is measured from</span>';
+  drawS();
+}
+function drawS() {
+  if (!S) return;
+  const v = S[tf], cs = v.candles, dpr = window.devicePixelRatio || 1, W = sc.clientWidth, Hh = sc.clientHeight;
+  sc.width = W * dpr; sc.height = Hh * dpr;
+  const g = sc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
+  if (!cs.length) return;
+  const padL = 58, padR = 12, top = 22, bot = 26, n = cs.length, bw = (W - padL - padR) / n;
+  let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
+  Object.values(v.lines).forEach(l => l.forEach(x => { if (x != null) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }));
+  const pad = (hi - lo) * .06; lo -= pad; hi += pad;
+  const X = i => padL + (i + .5) * bw, Y = p => top + (1 - (p - lo) / (hi - lo)) * (Hh - top - bot);
+  g.font = '12px "Hanken Grotesk",system-ui';
+  for (let i = 0; i <= 4; i++) { const p = lo + (hi - lo) * i / 4, y = Y(p); g.strokeStyle = 'rgba(154,164,176,.14)'; g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke(); g.fillStyle = '#9aa4b0'; g.fillText('$' + Math.round(p).toLocaleString('en-US'), 4, y + 4); }
+  // last swing levels
+  [['last_high', 'Last swing high'], ['last_low', 'Last swing low']].forEach(([k, lab]) => {
+    if (v[k] == null) return; const y = Y(v[k]); g.setLineDash([5, 4]); g.strokeStyle = '#9aa4b0'; g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke(); g.setLineDash([]);
+    const t = `${lab} $${Math.round(v[k]).toLocaleString('en-US')}`; const tw = g.measureText(t).width; g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(padL + 2, y - 17, tw + 8, 15); g.fillStyle = '#c3cad3'; g.fillText(t, padL + 6, y - 5);
+  });
+  // candles
+  const cw = Math.max(1, Math.min(14, bw * .7));
+  cs.forEach((c, i) => {
+    const up = c[4] >= c[1], col = up ? SKY : PINK; g.globalAlpha = c[5] ? .45 : 1;
+    g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); g.moveTo(X(i), Y(c[2])); g.lineTo(X(i), Y(c[3])); g.stroke();
+    const y1 = Y(Math.max(c[1], c[4])), y2 = Y(Math.min(c[1], c[4])); g.fillStyle = col; g.fillRect(X(i) - cw / 2, y1, cw, Math.max(1, y2 - y1));
+  });
+  g.globalAlpha = 1;
+  // indicator lines
+  Object.values(v.lines).forEach((l, k) => { g.strokeStyle = LC[k]; g.lineWidth = 1.5; g.beginPath(); let on = false; l.forEach((x, i) => { if (x == null) { on = false; return; } on ? g.lineTo(X(i), Y(x)) : g.moveTo(X(i), Y(x)); on = true; }); g.stroke(); });
+  // swings
+  const pos = new Map(cs.map((c, i) => [c[0], i]));
+  const sw = v.swings.filter(s => pos.has(s.t));
+  g.strokeStyle = 'rgba(243,245,247,.55)'; g.lineWidth = 1.2; g.beginPath(); sw.forEach((s, j) => { const x = X(pos.get(s.t)), y = Y(s.price); j ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.font = '600 12px "Hanken Grotesk",system-ui';
+  sw.forEach(s => {
+    const x = X(pos.get(s.t)), y = Y(s.price), up = s.label === 'HH' || s.label === 'HL', dn = s.label === 'LH' || s.label === 'LL';
+    const col = up ? SKY : dn ? PINK : '#9aa4b0'; g.fillStyle = col; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill();
+    const w = g.measureText(s.label).width, ty = s.type === 'H' ? y - 9 : y + 17;
+    g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(x - w / 2 - 3, ty - 11, w + 6, 15); g.fillStyle = col; g.fillText(s.label, x - w / 2, ty);
+  });
+  // move origin (peak/trough the story is measured from)
+  const ex = v.thesis && v.thesis.extreme;
+  if (ex) { let k = -1; for (let i = 0; i < cs.length; i++) if (cs[i][0] <= ex.t) k = i;
+    if (k >= 0) { const x = X(k), y = Y(ex.price), t = (ex.dir === 'down' ? 'High ' : 'Low ') + '$' + Math.round(ex.price).toLocaleString('en-US');
+      g.strokeStyle = '#ffd27a'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke();
+      g.font = '600 12px "Hanken Grotesk",system-ui'; const w = g.measureText(t).width, tx = Math.min(W - padR - w - 6, x + 10), ty = ex.dir === 'down' ? Math.max(14, y - 14) : y + 24;
+      g.fillStyle = 'rgba(0,0,0,.8)'; g.fillRect(tx - 4, ty - 12, w + 8, 16); g.fillStyle = '#ffd27a'; g.fillText(t, tx, ty); } }
+  // dates
+  g.font = '12px "Hanken Grotesk",system-ui'; g.fillStyle = '#9aa4b0'; const ticks = Math.max(2, Math.floor((W - padL) / 110));
+  for (let i = 0; i <= ticks; i++) { const k = Math.round((n - 1) * i / ticks), d = new Date(cs[k][0] * 1000); const t = d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: tf === 'long' ? '2-digit' : undefined, timeZone: 'UTC'}); const w = g.measureText(t).width; g.fillText(t, Math.min(W - padR - w, Math.max(padL, X(k) - w / 2)), Hh - 6); }
+  sgeo = {X, bw, padL, cs};
+}
+sc.addEventListener('pointermove', e => {
+  if (!sgeo) return; const r = sc.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - sgeo.padL) / sgeo.bw);
+  const c = sgeo.cs[i]; if (!c) { stip.style.display = 'none'; return; }
+  const f = x => '$' + x.toLocaleString('en-US', {maximumFractionDigits: 2});
+  stip.style.display = 'block';
+  stip.innerHTML = `${esc(new Date(c[0] * 1000).toLocaleString('en-GB', {timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric', hour: tf === 'short' ? '2-digit' : undefined, minute: tf === 'short' ? '2-digit' : undefined}))}${tf === 'short' ? ' UTC' : ''}${c[5] ? ' (forming)' : ''}<br>O ${f(c[1])} · H ${f(c[2])}<br>L ${f(c[3])} · C <b>${f(c[4])}</b>`;
+  stip.style.left = Math.min(r.width - stip.offsetWidth - 8, Math.max(8, sgeo.X(i) + 12)) + 'px'; stip.style.top = '12px';
+});
+sc.addEventListener('pointerleave', () => stip.style.display = 'none');
+const sro = new ResizeObserver(drawS); sro.observe(sc);
+$('stabs').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { tf = b.dataset.k; renderStructure(); } });
+const openTf = k => { tf = k; renderStructure(); $('structure').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); };
+$('parts').addEventListener('click', e => { const r = e.target.closest('[data-tf]'); if (r) openTf(r.dataset.tf); });
+$('parts').addEventListener('keydown', e => { const r = e.target.closest('[data-tf]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTf(r.dataset.tf); } });
+
+
+function renderNow() {
+  const n = L && L.situation; $('now').hidden = !n; if (!n) return;
+  $('nlead').textContent = n.lead; $('nbody').textContent = n.body; $('nnote').textContent = n.note;
+  $('nlad').innerHTML = n.ladder.map(z => `<div class="lr ${esc(z.side)}"><b>$${Math.round(z.price).toLocaleString('en-US')}</b><span class="d">${z.side === 'price' ? 'now' : (z.dist >= 0 ? '+' : '−') + Math.abs(z.dist * 100).toFixed(1) + '%'}</span><span class="w" title="${esc(z.what)}">${esc(z.what)}</span></div>`).join('');
+}
+
+let openChg = null;
+function renderChg() {
+  const box = $('chgd'), c = openChg && L && L[ver].changes ? L[ver].changes[openChg] : null;
+  box.hidden = !c; if (!c) return;
+  const p = c.price, f$ = x => '$' + x.toLocaleString('en-US', {maximumFractionDigits: 0});
+  box.innerHTML = `<h4>What changed vs ${esc(openChg)} ago</h4><div class="px">ETH ${f$(p.from)} → ${f$(p.to)} (${p.pct > 0 ? '+' : ''}${p.pct}%) · contributions in meter points (${ver})</div>` +
+    c.parts.map(r => `<div class="cr"><div>${esc(r.part)} · ${esc(r.name)}${r.note ? ` <span class="muted">(${esc(r.note)})</span>` : ''}${r.inputs.length ? '<ul>' + r.inputs.map(x => `<li>${esc(x.what)}</li>`).join('') + '</ul>' : ''}</div><b class="${r.points > 0 ? 'bull' : r.points < 0 ? 'bear' : 'muted'}">${r.points > 0 ? '+' : r.points < 0 ? '−' : ''}${Math.abs(r.points).toFixed(1)}</b></div>`).join('');
+}
+$('chg').addEventListener('click', e => { const b = e.target.closest('[data-chg]'); if (!b) return; openChg = openChg === b.dataset.chg ? null : b.dataset.chg; renderLatest(); });
+const get = n => fetch(`data/${n}.json?t=${Math.floor(Date.now() / 60000)}`).then(r => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
+async function load() {
+  try {
+    [L, H, A] = await Promise.all([get('latest'), get('history'), get('alerts')]);
+    renderLatest(); renderNow(); renderEvents(); draw(); renderPx();
+    S = await get('structure').catch(() => null); renderStructure();
+    V = await get('validation').catch(() => null); renderValidation();
+  } catch (e) {
+    $('mlabel').textContent = 'Data not available yet'; $('asof').textContent = 'The hourly job has not written data/latest.json.';
+  }
+}
+/* ---------- price, top right: live from Binance where the host allows it, else the last hourly close ---------- */
+let live = null;
+const usd = x => '$' + x.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function renderPx() {
+  if (!L && !live) return;
+  const dot = $('livedot');
+  if (live) {
+    $('pxv').textContent = usd(live.p);
+    const ch = L ? (live.p / L.close - 1) * 100 : null;
+    $('pxs').textContent = `live · ${live.t.toLocaleTimeString('en-GB', {hour12: false})}` + (ch == null ? '' : ` · ${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2)}% vs last close ${usd(L.close)}`);
+    dot.className = 'live on';
+  } else {
+    $('pxv').textContent = usd(L.close);
+    $('pxs').textContent = `last hourly close · ${fmtT(L.as_of, 'UTC')} UTC`;
+    dot.className = 'live';
+  }
+}
+async function tick() {
+  try {
+    const r = await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol=ETHUSDT', {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json(); const p = parseFloat(j.price);
+    live = isFinite(p) ? {p, t: new Date()} : null;
+  } catch (e) { if (live && Date.now() - live.t > 60000) live = null; }
+  renderPx();
+}
+gauge(null); load().then(renderPx); tick(); setInterval(tick, 10000);
+setInterval(load, 5 * 60 * 1000); // pick up each hourly update without a reload
+}
+</script>
+</body>
+</html>
