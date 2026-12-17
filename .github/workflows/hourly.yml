@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: "1 * * * *"        # minute 1 of every hour, UTC. GitHub can start scheduled runs a few minutes late.
   workflow_dispatch:            # "Run workflow" button: first run, or a manual refresh
+  push:
+    branches: [main]            # redeploy straight away when the code changes
 
 permissions:
   contents: write               # save the database to the `data` branch; monthly keep-alive commit
