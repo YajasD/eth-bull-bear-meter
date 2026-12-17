@@ -33,6 +33,9 @@ def connect(path: str) -> sqlite3.Connection:
 
 
 def _epoch(idx: pd.DatetimeIndex) -> np.ndarray:
+    if len(idx) == 0:
+        return np.array([], dtype="int64")
+    idx = pd.DatetimeIndex(idx)
     return (idx.as_unit("s").asi8 if hasattr(idx, "as_unit") else idx.asi8 // 10**9).astype("int64")
 
 
@@ -63,6 +66,8 @@ def last_candle(con) -> pd.Timestamp | None:
 
 # fear & greed -------------------------------------------------------
 def upsert_fg(con, source: str, s: pd.Series) -> int:
+    if s is None or len(s) == 0:
+        return 0
     rows = [(source, d.strftime("%Y-%m-%d"), float(v)) for d, v in s.dropna().items()]
     con.executemany("INSERT OR REPLACE INTO fear_greed_daily VALUES (?,?,?)", rows)
     con.commit()
@@ -76,6 +81,8 @@ def fg(con, source: str) -> pd.Series:
 
 # ETF flows ----------------------------------------------------------
 def upsert_etf(con, source: str, s: pd.Series) -> int:
+    if s is None or len(s) == 0:
+        return 0
     rows = [(source, d.strftime("%Y-%m-%d"), float(v)) for d, v in s.dropna().items()]
     con.executemany("INSERT OR REPLACE INTO etf_flows VALUES (?,?,?)", rows)
     con.commit()
@@ -89,6 +96,8 @@ def etf(con, source: str) -> pd.Series:
 
 # funding ------------------------------------------------------------
 def upsert_funding(con, exchange: str, s: pd.Series) -> int:
+    if s is None or len(s) == 0:
+        return 0
     rows = [(exchange, int(t), float(v)) for t, v in zip(_epoch(s.index).tolist(), s.tolist())]
     con.executemany("INSERT OR REPLACE INTO funding VALUES (?,?,?)", rows)
     con.commit()

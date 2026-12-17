@@ -115,7 +115,7 @@ FUNDING: dict[str, Callable[[pd.Timestamp], pd.Series]] = {
 
 def _series(pairs) -> pd.Series:
     if not pairs:
-        return pd.Series(dtype=float)
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([]))
     s = pd.Series(dict(pairs)).sort_index()
     s.index = pd.to_datetime(s.index, unit="ms")
     return s[~s.index.duplicated()]

@@ -46,9 +46,8 @@ def fetch_funding(con) -> None:
         have = store.funding(con, ex)
         start = have.index[-1] + pd.Timedelta(seconds=1) if len(have) else (
             FIRST_FUNDING if ex == "binance" else pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(days=400))
-        s = attempt(con, f"funding_{ex}", lambda: sources.FUNDING[ex](start))
-        if s is not None:
-            store.upsert_funding(con, ex, s)
+        s = attempt(con, f"funding_{ex}", lambda: store.upsert_funding(con, ex, sources.FUNDING[ex](start)) >= 0)
+        if s:
             got_primary = got_primary or ex != "hyperliquid"
 
 
