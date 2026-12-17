@@ -335,6 +335,7 @@ function renderLatest() {
   const fr = d.freshness, stale = [];
   if (fr.candles.stale) stale.push(`price data last updated ${fmtT(fr.candles.last, 'UTC')} UTC`);
   if (fr.fear_greed.stale) stale.push('Fear & Greed is stale or missing (F1 not scored)');
+  if (fr.fear_greed.starting) $('srcstat').dataset.fg = 'starting';
   if (fr.funding.stale) stale.push('funding is stale or missing (F2 not scored)');
   if (fr.etf && fr.etf.stale) stale.push('ETF flows are stale or missing (G not scored)');
   $('stale').hidden = !stale.length || d.sample || !!d.note;

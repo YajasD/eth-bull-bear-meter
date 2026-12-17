@@ -110,7 +110,10 @@ def run_compute(con, h: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict,
     fu, fu_src = choose_funding(con)
     et, et_src = choose_etf(con)
     out = core.compute(h, fg, fu, et)
+    today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
+    fg_starting = len(fg) > 0 and fg.index.min() >= today  # first reading(s) only today: scored from tomorrow, not stale
     meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src,
+            "fg_starting": bool(fg_starting), "fg_today": float(fg.iloc[-1]) if len(fg) and fg.index[-1] >= today else None,
             "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance")}
     return h, out, meta
 
@@ -141,8 +144,9 @@ def latest_json(h, out, meta, status: dict, sample: bool = False) -> dict:
     i = -1
     t_read = f.index[i] + pd.Timedelta(hours=1)
     frow, srow = f.iloc[i].to_dict(), sc.iloc[i].to_dict()
-    texts = explain.describe({**frow, **srow}, srow)
-    cur = explain.current({**frow, **srow})
+    extra = {"fg_today": meta.get("fg_today")}
+    texts = explain.describe({**frow, **srow, **extra}, srow)
+    cur = explain.current({**frow, **srow, **extra})
 
     def version(v):
         m = out["m1" if v == "v1" else "m2"]
@@ -184,7 +188,8 @@ def latest_json(h, out, meta, status: dict, sample: bool = False) -> dict:
     fresh = {
         "candles": {"last": _iso(t_read), "stale": bool(now - t_read > pd.Timedelta(hours=2))},
         "fear_greed": {"source": meta["fg_source"], "value": _r(sc["fg"].iloc[i], 0),
-                       "stale": bool(pd.isna(srow.get("F1")))},
+                       "stale": bool(pd.isna(srow.get("F1"))) and not meta.get("fg_starting", False),
+                       "starting": bool(meta.get("fg_starting", False)), "today": meta.get("fg_today")},
         "funding": {"source": meta["funding_source"], "stale": bool(pd.isna(srow.get("F2")))},
         "etf": {"source": meta.get("etf_source", "none"), "stale": bool(pd.isna(srow.get("G1"))),
                 "last_day": str(pd.Timestamp(srow["etf_date"]).date()) if pd.notna(srow.get("etf_date")) else None},

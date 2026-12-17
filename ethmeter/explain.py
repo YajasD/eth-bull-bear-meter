@@ -83,7 +83,8 @@ def current(f: dict) -> dict[str, str]:
     else:
         out["G1"] = "No data"
     out["G2"] = (f"{_k(g('etf_sum5_eth'))} ({_m(g('etf_sum5'))}) over 5 trading days" if _ok(g("etf_sum5_eth"), g("etf_sum5")) else "No data")
-    out["F1"] = (f"{g('fg'):.0f} / 100" + (" (fresh greed spike)" if g("fg_fresh") else "")) if _ok(g("fg")) else "No data"
+    out["F1"] = ((f"{g('fg'):.0f} / 100" + (" (fresh greed spike)" if g("fg_fresh") else "")) if _ok(g("fg")) else
+                 f"Today {g('fg_today'):.0f} / 100 (scored from tomorrow)" if g("fg_today") is not None else "No data")
     if _ok(g("f24")):
         p = g("f24_pct")
         out["F2"] = f"{g('f24') * 100:.4f}% / 8h vs ~0.01% neutral" + (f" ({p:.0f}th pct of 1y)" if _ok(p) else "")
@@ -165,6 +166,8 @@ def describe(f: dict, s: dict) -> dict[str, tuple[str, str]]:
                      "Sustained extreme greed — crowded" if s.get("F1") == -0.5 else
                      "Extreme fear — mildly bullish historically" if s.get("F1") == 0.5 else
                      "Sentiment not at an extreme — no signal")
+    elif f.get("fg_today") is not None:
+        out["F1"] = ("Starting", "First ethereumfear.com reading stored today; F1 is scored from tomorrow (each day's reading is used the next day)")
     else:
         out["F1"] = ("No data", "Fear & Greed unavailable or stale — not scored")
     if _ok(f.get("f24")):
