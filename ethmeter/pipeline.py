@@ -53,16 +53,11 @@ def fetch_funding(con) -> None:
 
 
 def fetch_fear_greed(con) -> None:
-    alt = store.fg(con, "alternative")
-    s = attempt(con, "fg_alternative", lambda: sources.fg_alternative(0 if alt.empty else 10))
-    if s is not None:
-        store.upsert_fg(con, "alternative", s)
-    today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
-    eth = store.fg(con, "ethereumfear")
-    if eth.empty or eth.index[-1] < today:  # once a day
-        v = attempt(con, "fg_ethereumfear", sources.fg_ethereumfear)
-        if v is not None:
-            store.upsert_fg(con, "ethereumfear", pd.Series({today: v}))
+    """ethereumfear.com only (Ethereum-specific). Read every run; the last value seen in a UTC day is that day's reading,
+    which the meter uses from the next day."""
+    v = attempt(con, "fg_ethereumfear", sources.fg_ethereumfear)
+    if v is not None:
+        store.upsert_fg(con, "ethereumfear", pd.Series({pd.Timestamp.now("UTC").tz_localize(None).normalize(): v}))
 
 
 def fetch_etf(con) -> None:
@@ -95,11 +90,8 @@ def choose_etf(con) -> tuple[pd.Series, str]:
 
 # ------------------------------------------------------------------ choosing inputs
 def choose_fg(con) -> tuple[pd.Series, str]:
-    """ethereumfear.com once it has 30+ days logged (no mixing of scales), else alternative.me proxy."""
-    eth = store.fg(con, "ethereumfear")
-    if len(eth) >= 30:
-        return eth, "ethereumfear.com"
-    return store.fg(con, "alternative"), "alternative.me (proxy)"
+    """Ethereum-specific index only; there is no fallback to a general crypto index."""
+    return store.fg(con, "ethereumfear"), "ethereumfear.com"
 
 
 def choose_funding(con) -> tuple[pd.Series, str]:

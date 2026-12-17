@@ -228,7 +228,7 @@ td.id{color:var(--mute);font-variant-numeric:tabular-nums;width:3em}td.cv{font-w
       <h3 style="margin-top:24px">Timing (no lookahead)</h3>
       <ul><li>4h values count only after their 4h candle closes (UTC 00, 04, 08…).</li><li>Fear &amp; Greed is used from the day after it is published; funding after its settlement time.</li><li>About 200 days of history are needed before the first reading (200-day SMA).</li><li>Missing hours are forward-filled.</li></ul>
       <h3 style="margin-top:24px">Data sources</h3>
-      <ul><li>ETHUSDT 1h candles: Binance spot public market data.</li><li>Fear &amp; Greed: ethereumfear.com (daily) once 30 days are logged; until then alternative.me's crypto index as a proxy.</li><li>Funding: Binance USDⓈ-M ETHUSDT perp; OKX, Bybit or Hyperliquid as fallbacks.</li><li>ETF flows: Farside Investors' daily US spot ETH ETF table (US$m), read every run; SoSoValue as an optional fallback.</li></ul>
+      <ul><li>ETHUSDT 1h candles: Binance spot public market data.</li><li>Fear &amp; Greed: ethereumfear.com only (Ethereum-specific), read hourly; each day's last reading is used from the next day. It publishes no history, so F1 builds up from the first live day.</li><li>Funding: ETH perpetuals only: Binance USDⓈ-M ETHUSDT; OKX ETH-USDT-SWAP, Bybit ETHUSDT or Hyperliquid ETH as fallbacks.</li><li>ETF flows: Farside Investors' daily US spot ETH ETF table (US$m), checked hourly until the previous day is complete (usually by 13:30 IST); SoSoValue as an optional fallback.</li></ul>
       <p id="srcstat"></p>
     </div>
     <div>

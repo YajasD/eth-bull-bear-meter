@@ -3,7 +3,7 @@
 The site shows one ETH meter from 0 (extremely bearish) to 100 (extremely bullish). It is recalculated after every hourly close and follows `ETH_Bull_Bear_Meter_Spec.md` v1.0. The job runs at minute 1 of every UTC hour. Each run:
 
 1. fetches the newly **closed** ETHUSDT 1h candles from Binance and appends them to SQLite (`candles_1h`);
-2. fetches funding (Binance, with OKX → Bybit → Hyperliquid as fallbacks), Fear & Greed (ethereumfear.com scrape plus alternative.me) and US spot ETH ETF flows (Farside Investors' daily table, at most every 3 hours; SoSoValue if `SOSO_API_KEY` is set), and stores them;
+2. fetches funding (Binance, with OKX → Bybit → Hyperliquid as fallbacks), Ethereum Fear & Greed (ethereumfear.com only) and US spot ETH ETF flows (Farside Investors' daily table; SoSoValue if `SOSO_API_KEY` is set), and stores them;
 3. recomputes meter v1 (A–E, exactly as backtested) and v2 (v1's weights plus F sentiment and G ETF flows, both provisional; part E counts only in deep drawdowns; ETF flows scored in ETH) and appends the new reading to `meter_hourly` (readings are never rewritten);
 4. writes `site/data/{latest,history,alerts,validation,structure}.json`. The static page reads these files and re-checks them every 5 minutes.
 
@@ -69,7 +69,7 @@ python -m ethmeter import-etf --csv eth_etf_flows.csv      # date,flow_musd — 
 python -m ethmeter import-fg --csv ethfear_history.csv --source ethereumfear     # date,value
 python -m ethmeter import-funding --csv binance_funding.csv --exchange binance --unit ms   # fundingTime,rate (fraction)
 ```
-F&G: ethereumfear.com is used only once 30+ days are logged, so the two scales are never mixed. Until then the alternative.me crypto F&G is used as a proxy. F2 uses its 365-day percentile once 180 days of funding exist. Before that it uses the fixed thresholds only.
+F&G: ethereumfear.com only; it publishes no history, so F1 scores from the day after the first live reading (the fresh-spike rule needs 10 days). If you have past ethereumfear.com readings, import them with `import-fg`. F2 uses its 365-day percentile once 180 days of funding exist. Before that it uses the fixed thresholds only.
 
 ## Design decisions (where the spec left room)
 
@@ -81,6 +81,6 @@ F&G: ethereumfear.com is used only once 30+ days are logged, so the two scales a
 
 ## Not yet verified
 
-The workspace this was built in had no internet access, so the fetchers in `sources.py` were written to each API's documented format but haven't run against the live endpoints. The ethereumfear.com scraper is a best guess, because the page layout is unknown. If it fails, it keeps the last value, marks it stale and falls back to alternative.me, as section 1 requires. Check the first live run's log and `sources` in `latest.json`. Part F remains provisional until the section-7 validation is run on full history.
+The workspace this was built in had no internet access, so the fetchers in `sources.py` were written to each API's documented format but haven't run against the live endpoints. The ethereumfear.com reader matches the page as served in Dec 2026 (title, og:title and heading all carry the number). If the layout changes it fails safely: F1 goes stale and v2 rescales without it. Check the first live run's log and `sources` in `latest.json`. Part F remains provisional until the section-7 validation is run on full history.
 
 Research, not financial advice.

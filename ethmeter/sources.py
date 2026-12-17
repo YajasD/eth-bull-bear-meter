@@ -11,6 +11,8 @@ from typing import Callable
 import pandas as pd
 
 UA = {"User-Agent": "eth-bull-bear-meter/1.0 (+research)"}
+BROWSER_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+              "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-GB,en;q=0.9"}
 KLINES = "https://data-api.binance.vision/api/v3/klines?symbol=ETHUSDT&interval=1h&limit=1000&startTime={}"
 
 
@@ -120,41 +122,28 @@ def _series(pairs) -> pd.Series:
 
 
 # ------------------------------------------------------------------ Fear & Greed (daily, 0-100)
-def fg_alternative(limit: int = 0) -> pd.Series:
-    """alternative.me crypto F&G. limit=0 returns full history (since Feb 2018)."""
-    d = get_json(f"https://api.alternative.me/fng/?limit={limit}&format=json")["data"]
-    s = pd.Series({pd.to_datetime(int(x["timestamp"]), unit="s").normalize(): float(x["value"]) for x in d})
-    return s.sort_index()
-
-
-_FG_LABEL = r"(Extreme\s+Fear|Extreme\s+Greed|Fear|Greed|Neutral)"
-_FG_PATTERNS = [
-    re.compile(r"(\d{1,3})\s*(?:/\s*100)?\s*" + _FG_LABEL, re.I),
-    re.compile(_FG_LABEL + r"\s*[:\-–]?\s*(\d{1,3})\b", re.I),
+_FG_LABEL = r"(Extreme Fear|Extreme Greed|Fear|Greed|Neutral)"
+_FG_PATTERNS = [  # as served by ethereumfear.com (Dec 2026): <title>, og:title and the page's <h2>
+    re.compile(r"Ethereum Fear and Greed Index Today:\s*(\d{1,3})\s*\(" + _FG_LABEL + r"\)", re.I),
+    re.compile(r"Ethereum Fear and Greed Index today:\s*(\d{1,3})\s*(?:—|-|&#8212;|&mdash;)\s*" + _FG_LABEL, re.I),
 ]
 
 
 def fg_ethereumfear(url: str = "https://ethereumfear.com") -> float:
-    """Best-effort scrape of today's Ethereum F&G number. Raises if no confident match, so the
-    caller keeps the last value, marks it stale and falls back to alternative.me (spec section 1)."""
-    html = get(url)
-    text = re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>", " ", html, flags=re.S | re.I)
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = re.sub(r"\s+", " ", text)
-    for src in (text,):
-        for pat in _FG_PATTERNS:
-            for m in pat.finditer(src):
-                num = next(g for g in m.groups() if g and g.isdigit())
-                v = int(num)
-                if 0 <= v <= 100:
-                    return float(v)
-    raise ValueError("ethereumfear.com: no Fear & Greed number found (layout may have changed or be JS-rendered)")
+    """Today's Ethereum Fear & Greed number (0-100) from ethereumfear.com, read from the server-rendered HTML.
+    Raises if the page no longer matches, so the caller keeps the last value and marks F1 stale."""
+    req = urllib.request.Request(url, headers=BROWSER_UA)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        html = r.read().decode("utf-8", "replace")
+    vals = {int(m.group(1)) for pat in _FG_PATTERNS for m in pat.finditer(html)}
+    vals = {v for v in vals if 0 <= v <= 100}
+    if len(vals) != 1:
+        raise ValueError(f"ethereumfear.com: expected one reading, found {sorted(vals) or 'none'} (layout may have changed)")
+    return float(vals.pop())
 
 
 # ------------------------------------------------------------------ US spot ETH ETF flows (daily, US$m)
 FARSIDE_ETH = "https://farside.co.uk/ethereum-etf-flow-all-data/"
-BROWSER_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-              "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-GB,en;q=0.9"}
 
 
 def _num(cell: str):

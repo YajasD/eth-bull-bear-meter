@@ -178,7 +178,7 @@ def main(argv=None):
     sub.add_parser("update").set_defaults(fn=cmd_update)
     c = sub.add_parser("acceptance"); c.add_argument("--csv", required=True); c.set_defaults(fn=cmd_acceptance)
     g = sub.add_parser("import-fg"); g.add_argument("--csv", required=True)
-    g.add_argument("--source", default="ethereumfear", choices=["ethereumfear", "alternative"]); g.set_defaults(fn=cmd_import_fg)
+    g.add_argument("--source", default="ethereumfear", choices=["ethereumfear"]); g.set_defaults(fn=cmd_import_fg)
     f = sub.add_parser("import-funding"); f.add_argument("--csv", required=True)
     f.add_argument("--exchange", default="binance"); f.add_argument("--unit", choices=["ms", "s"], default=None)
     f.set_defaults(fn=cmd_import_funding)
