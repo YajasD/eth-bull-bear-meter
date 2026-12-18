@@ -255,8 +255,7 @@ def alerts_json(out: dict) -> dict:
 
 def master_rows(h, out, meta) -> pd.DataFrame:
     fund = {ex: s for ex, s in (meta.get("funding_all") or {}).items() if len(s)}
-    used = meta.get("funding_source") if meta.get("funding_source") in fund else None
-    return master.build(h, out, meta.get("fg_series"), fund, used, meta.get("etf_flows"))
+    return master.build(h, out, meta.get("fg_series"), fund, meta.get("funding_source"), meta.get("etf_flows"))
 
 
 def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sample=False, with_validation=True,
