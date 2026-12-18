@@ -107,8 +107,10 @@ def cmd_acceptance(a):
 
 def cmd_import_fg(a):
     con = store.connect(a.db)
-    s = read_series(a.csv).groupby(lambda t: t.normalize()).last()
-    print(f"imported {store.upsert_fg(con, a.source, s)} {a.source} rows")
+    s = read_series(a.csv)
+    for t, v in s.items():  # a reading with only a date counts from 01:00 UTC that day
+        store.add_fg_obs(con, a.source, t + pd.Timedelta(hours=1) if t == t.normalize() else t, v)
+    print(f"imported {store.upsert_fg(con, a.source, s.groupby(lambda t: t.normalize()).last())} {a.source} readings")
 
 
 def read_etf(path: str) -> pd.Series:

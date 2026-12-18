@@ -24,7 +24,7 @@ DICTIONARY = [  # (column, meaning)
     ("v1_A..v1_E, v2_A..v2_G", "Part scores, −1 (bearish) to +1 (bullish)."),
     ("w2_A..w2_G", "Weight each part actually carried in v2 at that hour (0 = no data, or E inactive)."),
     ("A1..G2", "Every input score, −1 to +1 (see the Methodology page for definitions)."),
-    ("fg_value, fg_date", "ethereumfear.com Fear & Greed used at that hour, and the day it was published (used from the next day)."),
+    ("fg_value, fg_time", "ethereumfear.com Fear & Greed used at that hour, and when it was read (UTC). Read every 6 hours and used from that moment."),
     ("fund_used_source, fund_used_24h, fund_used_pct", "Funding behind F2: exchange, 24h average of 8h-equivalent rates, percentile vs the past 365 days."),
     ("fund_<exchange>_8h", "Latest settled ETH perp funding per exchange, as an 8h-equivalent rate (Hyperliquid hourly × 8)."),
     ("etf_date", "Latest US trading day of spot ETH ETF flows counted at that hour (used from 08:00 UTC the next day)."),
@@ -69,8 +69,9 @@ def build(h: pd.DataFrame, out: dict, fg: pd.Series | None, funding: dict[str, p
         df[k] = sc[k].to_numpy() if k in sc else np.nan
 
     # Fear & Greed (used from the next day)
-    df["fg_value"] = _asof(fg, read, pd.Timedelta(days=1))
-    df["fg_date"] = _asof(pd.Series(fg.index, fg.index) if fg is not None and len(fg) else None, read, pd.Timedelta(days=1))
+    df["fg_value"] = sc["fg"].to_numpy()
+    ft = pd.to_datetime(sc["fg_time"])
+    df["fg_time"] = np.where(ft.notna(), ft.dt.strftime("%Y-%m-%d %H:%M"), None)
 
     # funding: what F2 used, plus every exchange's latest settled rate
     df["fund_used_24h"], df["fund_used_pct"] = sc["f24"].to_numpy(), sc["f24_pct"].to_numpy()
@@ -89,13 +90,13 @@ def build(h: pd.DataFrame, out: dict, fg: pd.Series | None, funding: dict[str, p
                          ("etf_5d_eth", "sum5_eth"), ("etf_30d_usd_m", "sum30"), ("etf_streak_days", "streak"),
                          ("etf_streak_usd_m", "cum"), ("etf_streak_eth", "cum_eth")]:
             df[col] = _asof(d[src], read, dl)
-    for c in ("fg_date", "etf_date"):
+    for c in ("etf_date",):
         if c in df:
             df[c] = pd.to_datetime(df[c]).dt.strftime("%Y-%m-%d").where(pd.notna(df[c]), None)
     return df
 
 
-TEXT_COLS = {"label_v1", "label_v2", "fg_date", "fund_used_source", "etf_date", "recorded"}
+TEXT_COLS = {"label_v1", "label_v2", "fg_time", "fund_used_source", "etf_date", "recorded"}
 
 
 def to_csv_gz(df: pd.DataFrame, path: pathlib.Path) -> int:

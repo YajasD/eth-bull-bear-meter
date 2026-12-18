@@ -254,33 +254,52 @@ def etf_scores(idx: pd.DatetimeIndex, flows: pd.Series | None, price: pd.Series 
     return out
 
 
+def fg_obs_scores(obs: pd.Series | None) -> pd.DataFrame:
+    """F1 at each Fear & Greed observation (index = time we read it). The reading is used from that moment.
+    Day rules (fresh spike = first day >= 70 after 10+ days below, held 7 days) use the last reading of each
+    earlier day plus the current reading as today's."""
+    cols = ["fg", "fresh", "F1", "fg_time"]
+    if obs is None or obs.dropna().empty:
+        return pd.DataFrame(columns=cols, dtype=float)
+    obs = obs.dropna().sort_index()
+    obs = obs[~obs.index.duplicated(keep="last")]
+    daily = obs.groupby(obs.index.normalize()).last()
+    rows = []
+    for t, v in obs.items():
+        hist = pd.concat([daily[daily.index < t.normalize()], pd.Series({t.normalize(): v})])
+        last = fg_daily_scores(hist).iloc[-1]
+        rows.append((float(v), float(last.fresh), float(last.F1), t))
+    return pd.DataFrame(rows, columns=cols, index=obs.index)
+
+
+FG_STALE = pd.Timedelta(days=2)  # readings are taken every 6 hours; older than 2 days -> F1 not scored
+
+
 def sentiment_scores(idx: pd.DatetimeIndex, fg: pd.Series | None, funding: pd.Series | None,
                      r7: pd.Series) -> pd.DataFrame:
     """F1, F2 plus raw values, aligned to hourly rows with no lookahead."""
-    day = pd.Timedelta(days=1)
-    fgd = fg_daily_scores(fg)
+    fgo = fg_obs_scores(fg)
     fun = funding_frame(funding)
     f24 = asof(fun.get("f24"), idx, pd.Timedelta(0))
     pct = asof(fun.get("pct"), idx, pd.Timedelta(0))
     out = pd.DataFrame({
-        "fg": asof(fgd.get("fg"), idx, day), "fg_fresh": asof(fgd.get("fresh"), idx, day),
-        "F1": asof(fgd.get("F1"), idx, day),
+        "fg": asof(fgo.get("fg"), idx, pd.Timedelta(0)), "fg_fresh": asof(fgo.get("fresh"), idx, pd.Timedelta(0)),
+        "F1": asof(fgo.get("F1"), idx, pd.Timedelta(0)), "fg_time": asof(fgo.get("fg_time"), idx, pd.Timedelta(0)),
         "f24": f24, "f24_pct": pct, "F2": f2_score(f24, pct, r7),
         "crowded_long": asof(fun.get("crowded_long"), idx, pd.Timedelta(0)),
     }, index=idx)
-    # stale data never scores: F&G older than 3 days, funding older than 1 day
-    fg_age = asof(pd.Series(fgd.index, fgd.index) if len(fgd) else None, idx, day)
-    fu_age = asof(pd.Series(fun.index, fun.index) if len(fun) else None, idx, pd.Timedelta(0))
     read = idx + pd.Timedelta(hours=1)
-    if len(fgd):
-        out.loc[(read - pd.to_datetime(fg_age)) > pd.Timedelta(days=4), ["F1"]] = np.nan
+    if len(fgo):
+        old = (read - pd.to_datetime(out["fg_time"])) > FG_STALE
+        out.loc[old.fillna(True).to_numpy(), "F1"] = np.nan
     if len(fun):
+        fu_age = asof(pd.Series(fun.index, fun.index), idx, pd.Timedelta(0))
         out.loc[(read - pd.to_datetime(fu_age)) > pd.Timedelta(days=1), ["F2"]] = np.nan
     return out
 
 
 # ---------------------------------------------------------------- meter
-MODEL_VERSION = "2026-12-18 v2: F2 funding display-only"  # change this whenever scoring rules change
+MODEL_VERSION = "2026-12-18 v2: F2 display-only; F&G read every 6h, used when read"  # change this whenever scoring rules change
 DISPLAY_ONLY = {"F2"}  # computed and shown, but not averaged into its part. Funding was tested on Binance's
                        # 2020-26 history: contrarian scoring pointed the wrong way (crowded longs were followed by
                        # +10.8% over 30 days) and added nothing beyond the price parts (partial corr -0.017).

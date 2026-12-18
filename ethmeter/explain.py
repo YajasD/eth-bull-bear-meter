@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+import pandas as pd
+
 from .core import E_SIGNS
 
 
@@ -83,8 +85,9 @@ def current(f: dict) -> dict[str, str]:
     else:
         out["G1"] = "No data"
     out["G2"] = (f"{_k(g('etf_sum5_eth'))} ({_m(g('etf_sum5'))}) over 5 trading days" if _ok(g("etf_sum5_eth"), g("etf_sum5")) else "No data")
-    out["F1"] = ((f"{g('fg'):.0f} / 100" + (" (fresh greed spike)" if g("fg_fresh") else "")) if _ok(g("fg")) else
-                 f"Today {g('fg_today'):.0f} / 100 (scored from tomorrow)" if g("fg_today") is not None else "No data")
+    ft = g("fg_time")
+    when = f" · read {pd.Timestamp(ft):%-d %b %H:%M} UTC" if ft is not None and pd.notna(ft) else ""
+    out["F1"] = ((f"{g('fg'):.0f} / 100" + (" (fresh greed spike)" if g("fg_fresh") else "") + when) if _ok(g("fg")) else "No data")
     if _ok(g("f24")):
         p = g("f24_pct")
         out["F2"] = f"{g('f24') * 100:.4f}% / 8h vs ~0.01% neutral" + (f" ({p:.0f}th pct of 1y)" if _ok(p) else "")

@@ -75,7 +75,7 @@ python -m ethmeter import-etf --csv eth_etf_flows.csv      # date,flow_musd — 
 python -m ethmeter import-fg --csv ethfear_history.csv --source ethereumfear     # date,value
 python -m ethmeter import-funding --csv binance_funding.csv --exchange binance --unit ms   # fundingTime,rate (fraction)
 ```
-F&G: ethereumfear.com only; it publishes no history, so F1 scores from the day after the first live reading (the fresh-spike rule needs 10 days). If you have past ethereumfear.com readings, import them with `import-fg`. F2 uses its 365-day percentile once 180 days of funding exist. Before that it uses the fixed thresholds only.
+F&G: ethereumfear.com only, read every 6 hours and used from the moment it is read (each reading is stored with its time). It publishes no history; the fresh-spike rule needs 10 days of readings. If you have past ethereumfear.com readings, import them with `import-fg`. F2 uses its 365-day percentile once 180 days of funding exist. Before that it uses the fixed thresholds only.
 
 ## Design decisions (where the spec left room)
 

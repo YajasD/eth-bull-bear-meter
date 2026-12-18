@@ -63,12 +63,21 @@ def fetch_funding(con) -> None:
             got_primary = got_primary or ex != "hyperliquid"
 
 
+FG_EVERY = pd.Timedelta(hours=6)
+
+
 def fetch_fear_greed(con) -> None:
-    """ethereumfear.com only (Ethereum-specific). Read every run; the last value seen in a UTC day is that day's reading,
-    which the meter uses from the next day."""
+    """ethereumfear.com only (Ethereum-specific). Read every 6 hours; each reading is stored with the time it was
+    read and used by the meter from that moment."""
+    st = store.status(con).get("fg_ethereumfear")
+    now = pd.Timestamp.now("UTC").tz_localize(None)
+    last = store.fg_obs(con, "ethereumfear")
+    if len(last) and now - last.index[-1] < FG_EVERY and st and not st["failures"]:
+        return
     v = attempt(con, "fg_ethereumfear", sources.fg_ethereumfear)
     if v is not None:
-        store.upsert_fg(con, "ethereumfear", pd.Series({pd.Timestamp.now("UTC").tz_localize(None).normalize(): v}))
+        store.add_fg_obs(con, "ethereumfear", now.floor("min"), v)
+        store.upsert_fg(con, "ethereumfear", pd.Series({now.normalize(): v}))  # last reading of each day
 
 
 def fetch_etf(con) -> None:
@@ -101,8 +110,8 @@ def choose_etf(con) -> tuple[pd.Series, str]:
 
 # ------------------------------------------------------------------ choosing inputs
 def choose_fg(con) -> tuple[pd.Series, str]:
-    """Ethereum-specific index only; there is no fallback to a general crypto index."""
-    return store.fg(con, "ethereumfear"), "ethereumfear.com"
+    """Ethereum-specific index only (no general crypto index), as readings by the time they were read."""
+    return store.fg_obs(con, "ethereumfear"), "ethereumfear.com"
 
 
 def choose_funding(con) -> tuple[pd.Series, str]:
@@ -130,10 +139,10 @@ def run_compute(con, h: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict,
     et, et_src = choose_etf(con)
     out = core.compute(h, fg, fu, et)
     today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
-    fg_starting = len(fg) > 0 and fg.index.min() >= today  # first reading(s) only today: scored from tomorrow, not stale
+    fg_starting = False  # readings are used as soon as they are read
     meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src, "etf_flows": et, "price": h.close,
             "fg_series": fg, "funding_all": {ex: store.funding(con, ex) for ex in FUNDING_ORDER},
-            "fg_starting": bool(fg_starting), "fg_today": float(fg.iloc[-1]) if len(fg) and fg.index[-1] >= today else None,
+            "fg_starting": False, "fg_today": None,
             "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance")}
     return h, out, meta
 

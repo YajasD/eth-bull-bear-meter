@@ -34,3 +34,11 @@ if __name__ == "__main__":
     for f in [test_f1_fresh_spike_then_sustained, test_f2_thresholds_without_history, test_daily_value_used_only_from_next_day]:
         f()
     print("sentiment OK")
+
+
+def test_fg_used_from_when_read():
+    obs = pd.Series([19.0, 24.0], pd.to_datetime(["2026-12-17 05:00", "2026-12-18 05:16"]))
+    idx = pd.date_range("2026-12-18 03:00", periods=4, freq="h")       # rows read at 04:00 .. 07:00
+    sc = core.sentiment_scores(idx, obs, None, pd.Series(0.0, idx))
+    assert sc.fg.tolist() == [19.0, 19.0, 24.0, 24.0], sc.fg.tolist()  # 24 counts from the 06:00 reading on
+    assert sc.F1.tolist() == [0.5, 0.5, 0.0, 0.0], sc.F1.tolist()

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS fear_greed_daily (source TEXT, date TEXT, value REAL,
 CREATE TABLE IF NOT EXISTS funding (exchange TEXT, time INTEGER, rate REAL, PRIMARY KEY (exchange, time));
 CREATE TABLE IF NOT EXISTS etf_flows (source TEXT, date TEXT, flow_musd REAL, PRIMARY KEY (source, date));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS fear_greed_obs (source TEXT, ts INTEGER, value REAL, PRIMARY KEY (source, ts));
 CREATE TABLE IF NOT EXISTS source_status (source TEXT PRIMARY KEY, last_ok TEXT, last_try TEXT, failures INTEGER, last_error TEXT);
 """
 METER_COLS = (["close", "meter_v1", "meter_v2"] + [f"v1_{p}" for p in "ABCDE"] + [f"v2_{p}" for p in PARTS]
@@ -206,3 +207,20 @@ def get_meta(con, k: str):
 
 def set_meta(con, k: str, v: str) -> None:
     con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (k, v)); con.commit()
+
+
+def add_fg_obs(con, source: str, t: pd.Timestamp, value: float) -> None:
+    con.execute("INSERT OR REPLACE INTO fear_greed_obs VALUES (?,?,?)", (source, int(pd.Timestamp(t).timestamp()), float(value)))
+    con.commit()
+
+
+def fg_obs(con, source: str) -> pd.Series:
+    """Fear & Greed readings by the time they were read. Daily rows stored before readings were time-stamped
+    (17-18 Dec 2026) count from 05:00 UTC that day: both had been read by then (17 Dec at 04:59, 18 Dec at 01:16),
+    so the history never uses a reading before it existed."""
+    df = pd.read_sql("SELECT ts, value FROM fear_greed_obs WHERE source=? ORDER BY ts", con, params=(source,))
+    s = pd.Series(df.value.to_numpy(), pd.to_datetime(df.ts, unit="s"), dtype=float)
+    d = fg(con, source)
+    seen = set(s.index.normalize())
+    legacy = pd.Series({t + pd.Timedelta(hours=5): v for t, v in d.items() if t not in seen}, dtype=float)
+    return pd.concat([legacy, s]).sort_index() if len(legacy) else s
