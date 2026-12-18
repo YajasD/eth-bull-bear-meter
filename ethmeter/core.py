@@ -25,7 +25,7 @@ INPUTS = {  # id -> (part, name)
     "C1": ("C", "4h Ichimoku (TK + cloud)"), "C2": ("C", "4h EMA 12 vs 21"), "C3": ("C", "7-day return"),
     "D1": ("D", "Volume confirms move"), "D2": ("D", "20-day high/low structure"),
     "E": ("E", "Early-reversal score (deep lows only)"),
-    "F1": ("F", "Ethereum Fear & Greed (contrarian)"), "F2": ("F", "Funding rate (contrarian)"),
+    "F1": ("F", "Ethereum Fear & Greed (contrarian)"), "F2": ("F", "Funding rate (shown, not scored)"),
     "G1": ("G", "ETF flow streak"), "G2": ("G", "ETF net flow, last 5 days"),
 }
 E_SIGNS = {"E1": "Exhaustion (RSI < 30 or capitulation, 30d)", "E2": "Low holding (no new 30d low in 10d)",
@@ -280,8 +280,15 @@ def sentiment_scores(idx: pd.DatetimeIndex, fg: pd.Series | None, funding: pd.Se
 
 
 # ---------------------------------------------------------------- meter
+MODEL_VERSION = "2026-12-18 v2: F2 funding display-only"  # change this whenever scoring rules change
+DISPLAY_ONLY = {"F2"}  # computed and shown, but not averaged into its part. Funding was tested on Binance's
+                       # 2020-26 history: contrarian scoring pointed the wrong way (crowded longs were followed by
+                       # +10.8% over 30 days) and added nothing beyond the price parts (partial corr -0.017).
+
+
 def parts(scores: pd.DataFrame, version: str) -> pd.DataFrame:
-    return pd.DataFrame({p: scores[[k for k, (pp, _) in INPUTS.items() if pp == p and k in scores]].mean(axis=1)
+    return pd.DataFrame({p: scores[[k for k, (pp, _) in INPUTS.items()
+                                    if pp == p and k in scores and k not in DISPLAY_ONLY]].mean(axis=1)
                          for p in WEIGHTS[version]}, index=scores.index)
 
 

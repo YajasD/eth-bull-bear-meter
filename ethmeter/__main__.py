@@ -77,9 +77,12 @@ def finish(con, a, full: bool, refresh_history: bool = False):
     added = store.append_meter(con, pipeline.meter_rows(out))
     print(f"appended {added} hourly readings")
     rows = pipeline.master_rows(h, out, meta)
+    if store.get_meta(con, "model_version") != core.MODEL_VERSION:
+        refresh_history = True  # rules changed: reconstructed history must follow the new rules
     if refresh_history:  # new history arrived: refresh the reconstructed rows; rows recorded live are never touched
         print(f"master dataset: refreshed {store.refresh_rebuilt(con, rows)} rebuilt rows")
     m_added = store.append_master(con, rows)
+    store.set_meta(con, "model_version", core.MODEL_VERSION)
     print(f"master dataset: appended {m_added} rows")
     print_reading(out, "v1"); print_reading(out, "v2")
     hour = out["m1"].index[-1].hour

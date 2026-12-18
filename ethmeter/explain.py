@@ -175,11 +175,11 @@ def describe(f: dict, s: dict) -> dict[str, tuple[str, str]]:
         pt = f", {p:.0f}th pct of 1y" if _ok(p) else ""
         sc = s.get("F2")
         out["F2"] = (f"Funding {f['f24'] * 100:.4f}%/8h (24h avg{pt})",
-                     "Crowded longs — liquidation-cascade risk" if sc == -1 else
-                     "Longs paying up — getting crowded" if sc == -0.5 else
-                     "Crowded shorts — squeeze risk" if sc == 1 else
-                     "Shorts paying in a selloff — squeeze fuel" if sc == 0.5 else
-                     "Funding near neutral (~0.01%) — no signal")
+                     "Crowded longs (context only: historically came with uptrends)" if sc == -1 else
+                     "Longs paying up (context only, not scored)" if sc == -0.5 else
+                     "Crowded shorts (context only, not scored)" if sc == 1 else
+                     "Shorts paying in a selloff (context only, not scored)" if sc == 0.5 else
+                     "Funding near neutral (~0.01%) — shown for context, not scored")
     else:
         out["F2"] = ("No data", "Funding unavailable or stale — not scored")
     return out

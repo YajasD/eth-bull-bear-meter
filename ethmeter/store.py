@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS candles_1h (ts INTEGER PRIMARY KEY, open REAL, high R
 CREATE TABLE IF NOT EXISTS fear_greed_daily (source TEXT, date TEXT, value REAL, PRIMARY KEY (source, date));
 CREATE TABLE IF NOT EXISTS funding (exchange TEXT, time INTEGER, rate REAL, PRIMARY KEY (exchange, time));
 CREATE TABLE IF NOT EXISTS etf_flows (source TEXT, date TEXT, flow_musd REAL, PRIMARY KEY (source, date));
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS source_status (source TEXT PRIMARY KEY, last_ok TEXT, last_try TEXT, failures INTEGER, last_error TEXT);
 """
 METER_COLS = (["close", "meter_v1", "meter_v2"] + [f"v1_{p}" for p in "ABCDE"] + [f"v2_{p}" for p in PARTS]
@@ -196,3 +197,12 @@ def refresh_rebuilt(con, df: pd.DataFrame) -> int:
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS master_time ON master_hourly(time_utc)")
     con.commit()
     return len(redo)
+
+
+def get_meta(con, k: str):
+    r = con.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+    return r[0] if r else None
+
+
+def set_meta(con, k: str, v: str) -> None:
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (k, v)); con.commit()

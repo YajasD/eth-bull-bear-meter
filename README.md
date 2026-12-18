@@ -48,7 +48,7 @@ What happens every hour: new closed candles are appended, funding and Fear & Gre
 
 **Spot vs your CSV:** the research CSV is Binance's ETHUSDT *perpetual* (volume ~5–6× spot; first candle 27 Nov 2019). The live site uses spot throughout, as the spec says, so readings can differ slightly from the research numbers. Check the acceptance hour on spot with `python -m ethmeter reading --at "2026-12-07 00:00"`.
 
-**Region:** GitHub runners are in the US, where `fapi.binance.com` is blocked. Binance ETH funding history (Jan 2020 to last month) is loaded from Binance's public archive (data.binance.vision, monthly files), and the most recent weeks come from a fallback (OKX, Bybit or Hyperliquid); F2 uses that spliced series. Farside may also refuse requests from data-centre IPs; if so, G goes stale (shown on the page) and a free SoSoValue API key added as the repo secret `SOSO_API_KEY` takes over.
+**Region:** GitHub runners are in the US, where `fapi.binance.com` is blocked. Binance ETH funding history (Jan 2020 to last month) is loaded from Binance's public archive (data.binance.vision, monthly files), and the most recent weeks come from a fallback (OKX, Bybit or Hyperliquid); F2 (shown, not scored) uses that spliced series. Farside may also refuse requests from data-centre IPs; if so, G goes stale (shown on the page) and a free SoSoValue API key added as the repo secret `SOSO_API_KEY` takes over.
 
 ## 2b. Or run on any server / your own machine with cron
 
@@ -81,7 +81,7 @@ F&G: ethereumfear.com only; it publishes no history, so F1 scores from the day a
 
 - **v2 with missing F:** if F&G or funding is missing or stale (F&G older than 4 days, funding older than 1 day), that input isn't scored. If F has no inputs, it drops out and the other weights are rescaled.
 - **F1 "fresh spike":** a day ≥ 70 whose previous 10 days were all < 70. F1 = −1 for 7 days after it. Otherwise −0.5 if ≥ 75, +0.5 if ≤ 20.
-- **F2:** rules are checked from most extreme to least: +1, −1, −0.5, then +0.5.
+- **F2 (funding) is display-only since 18 Dec 2026:** on Binance 2020–26 history, contrarian funding pointed the wrong way and added nothing beyond the price parts, so it no longer counts towards part F. It is still computed, shown, stored in the master dataset and used for the context alerts.
 - **Alerts:** fire on the rising edge. A re-trigger within 24h of the end extends the same episode. The long filter uses 00:00 UTC readings. The 4h trend signal and capitulation stay visible for 24h.
 - **Stored history** is by reading time (candle open + 1h). JSON timestamps are reading times in UTC; the page also shows IST.
 
