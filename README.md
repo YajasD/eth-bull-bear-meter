@@ -48,7 +48,7 @@ What happens every hour: new closed candles are appended, funding and Fear & Gre
 
 **Spot vs your CSV:** the research CSV is Binance's ETHUSDT *perpetual* (volume ~5–6× spot; first candle 27 Nov 2019). The live site uses spot throughout, as the spec says, so readings can differ slightly from the research numbers. Check the acceptance hour on spot with `python -m ethmeter reading --at "2026-12-07 00:00"`.
 
-**Region:** GitHub runners are in the US, where `fapi.binance.com` is blocked, so funding comes from a fallback (OKX, Bybit or Hyperliquid). Farside may also refuse requests from data-centre IPs; if so, G goes stale (shown on the page) and a free SoSoValue API key added as the repo secret `SOSO_API_KEY` takes over.
+**Region:** GitHub runners are in the US, where `fapi.binance.com` is blocked. Binance ETH funding history (Jan 2020 to last month) is loaded from Binance's public archive (data.binance.vision, monthly files), and the most recent weeks come from a fallback (OKX, Bybit or Hyperliquid); F2 uses that spliced series. Farside may also refuse requests from data-centre IPs; if so, G goes stale (shown on the page) and a free SoSoValue API key added as the repo secret `SOSO_API_KEY` takes over.
 
 ## 2b. Or run on any server / your own machine with cron
 

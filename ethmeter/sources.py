@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 from typing import Callable
 
@@ -107,6 +108,31 @@ def funding_hyperliquid(start: pd.Timestamp) -> pd.Series:
         if len(b) < 500:
             break
     return _series(out)
+
+
+ARCHIVE = "https://data.binance.vision/data/futures/um/monthly/fundingRate/ETHUSDT/ETHUSDT-fundingRate-{}.zip"
+
+
+def funding_binance_archive(start: pd.Timestamp) -> pd.Series:
+    """Binance's public data archive: one zip per month (calc_time, funding_interval_hours, last_funding_rate).
+    Reachable from regions where the live API is blocked. Months not published yet are skipped."""
+    import io, zipfile
+    now = pd.Timestamp.now("UTC").tz_localize(None)
+    months = pd.period_range(max(start, pd.Timestamp("2019-11-01")).to_period("M"), (now.normalize().replace(day=1) - pd.Timedelta(days=1)).to_period("M"), freq="M")
+    out = []
+    for mth in months:
+        try:
+            req = urllib.request.Request(ARCHIVE.format(mth.strftime("%Y-%m")), headers=UA)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                z = zipfile.ZipFile(io.BytesIO(r.read()))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            raise
+        for line in z.read(z.namelist()[0]).decode().splitlines()[1:]:
+            t, interval, rate = line.split(",")[:3]
+            out.append((int(t) // 1000 * 1000, float(rate) * 8 / float(interval)))  # 8h-equivalent
+    return _series(out).loc[start:]
 
 
 FUNDING: dict[str, Callable[[pd.Timestamp], pd.Series]] = {

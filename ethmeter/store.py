@@ -177,3 +177,22 @@ def master(con) -> pd.DataFrame:
     if not con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='master_hourly'").fetchone():
         return pd.DataFrame()
     return pd.read_sql("SELECT * FROM master_hourly ORDER BY time_utc", con).set_index("time_utc")
+
+
+def refresh_rebuilt(con, df: pd.DataFrame) -> int:
+    """Replace the 'rebuilt' rows of the master dataset with freshly computed values (e.g. after new history
+    arrives). Rows recorded 'live' or 'late' are left exactly as they were written."""
+    if not con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='master_hourly'").fetchone():
+        return 0
+    old = master(con)
+    keep = old[old.recorded != "rebuilt"]
+    df = df.copy()
+    df.index = df.index.strftime("%Y-%m-%d %H:%M")
+    redo = df[df.index.isin(old.index[old.recorded == "rebuilt"])].assign(recorded="rebuilt")
+    new = pd.concat([redo, keep]).sort_index()
+    new.index.name = "time_utc"
+    con.execute("DROP TABLE master_hourly")
+    new.to_sql("master_hourly", con, index=True, chunksize=5000)
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS master_time ON master_hourly(time_utc)")
+    con.commit()
+    return len(redo)

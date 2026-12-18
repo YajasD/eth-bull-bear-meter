@@ -37,6 +37,18 @@ def fetch_candles(con) -> int:
     return 0 if df is None else store.upsert_candles(con, df)
 
 
+def fetch_binance_archive(con) -> int:
+    """Binance ETH funding history from the public archive (monthly files), for regions where the API is blocked.
+    Checked when the last stored Binance settlement is older than the start of last month."""
+    have = store.funding(con, "binance")
+    month_start = pd.Timestamp.now("UTC").tz_localize(None).normalize().replace(day=1)
+    if len(have) and have.index[-1] >= month_start - pd.offsets.MonthBegin(1) - pd.Timedelta(hours=8):
+        return 0
+    start = have.index[-1] + pd.Timedelta(seconds=1) if len(have) else FIRST_FUNDING
+    s = attempt(con, "funding_binance_archive", lambda: sources.funding_binance_archive(start))
+    return 0 if s is None else store.upsert_funding(con, "binance", s)
+
+
 def fetch_funding(con) -> None:
     """Primary Binance; fallbacks only if it fails. Hyperliquid is always tried (F3 display)."""
     got_primary = False
@@ -94,13 +106,20 @@ def choose_fg(con) -> tuple[pd.Series, str]:
 
 
 def choose_funding(con) -> tuple[pd.Series, str]:
+    """Binance is the benchmark. Where its live feed is blocked, use its archive history and continue with the first
+    fallback exchange (OKX, Bybit, Hyperliquid) after the archive ends, so F2's 1-year ranking has real history."""
     now = pd.Timestamp.now("UTC").tz_localize(None)
-    for ex in FUNDING_ORDER:
+    bn = store.funding(con, "binance")
+    if len(bn) and now - bn.index[-1] < pd.Timedelta(days=1):
+        return bn, "binance"
+    for ex in FUNDING_ORDER[1:]:
         s = store.funding(con, ex)
         if len(s) and now - s.index[-1] < pd.Timedelta(days=1):
+            if len(bn):
+                tail = s[s.index > bn.index[-1]]
+                return pd.concat([bn, tail]).sort_index(), f"binance archive to {bn.index[-1]:%d %b %Y}, then {ex}"
             return s, ex
-    s = store.funding(con, "binance")
-    return s, "binance"
+    return bn, "binance"
 
 
 # ------------------------------------------------------------------ compute + persist

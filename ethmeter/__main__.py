@@ -64,18 +64,22 @@ def cmd_update(a):
     con = store.connect(a.db)
     pipeline.fetch_candles(con)
     pipeline.fetch_funding(con)
+    archive_rows = pipeline.fetch_binance_archive(con)
     pipeline.fetch_fear_greed(con)
     pipeline.fetch_etf(con)
-    return finish(con, a, full=False)
+    return finish(con, a, full=False, refresh_history=archive_rows > 0)
 
 
-def finish(con, a, full: bool):
+def finish(con, a, full: bool, refresh_history: bool = False):
     if store.last_candle(con) is None:
         print("no candles in the database: supply --csv or allow access to data-api.binance.vision"); return 1
     h, out, meta = pipeline.run_compute(con)
     added = store.append_meter(con, pipeline.meter_rows(out))
     print(f"appended {added} hourly readings")
-    m_added = store.append_master(con, pipeline.master_rows(h, out, meta))
+    rows = pipeline.master_rows(h, out, meta)
+    if refresh_history:  # new history arrived: refresh the reconstructed rows; rows recorded live are never touched
+        print(f"master dataset: refreshed {store.refresh_rebuilt(con, rows)} rebuilt rows")
+    m_added = store.append_master(con, rows)
     print(f"master dataset: appended {m_added} rows")
     print_reading(out, "v1"); print_reading(out, "v2")
     hour = out["m1"].index[-1].hour
@@ -164,6 +168,13 @@ def cmd_snapshot(a):
     print_reading(out); print(f"wrote snapshot to {a.out}")
 
 
+def cmd_rebuild(a):
+    """Refresh the master dataset's reconstructed ('rebuilt') rows from all data now stored. Live rows are kept."""
+    con = store.connect(a.db)
+    h, out, meta = pipeline.run_compute(con)
+    print(f"refreshed {store.refresh_rebuilt(con, pipeline.master_rows(h, out, meta))} rebuilt rows")
+
+
 def cmd_reading(a):
     """Meter at a past hour from the database's candles (no network). --at is the candle OPEN time in UTC."""
     con = store.connect(a.db)
@@ -186,6 +197,7 @@ def main(argv=None):
     f.set_defaults(fn=cmd_import_funding)
     sub.add_parser("health").set_defaults(fn=cmd_health)
     sub.add_parser("demo").set_defaults(fn=cmd_demo)
+    sub.add_parser("rebuild-history").set_defaults(fn=lambda a: cmd_rebuild(a))
     rd = sub.add_parser("reading"); rd.add_argument("--at", required=True); rd.set_defaults(fn=cmd_reading)
     sn = sub.add_parser("snapshot"); sn.add_argument("--csv", required=True); sn.add_argument("--note")
     sn.add_argument("--etf-csv", help="date,flow_musd (daily US spot ETH ETF net flow, US$m)")
