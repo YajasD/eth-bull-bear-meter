@@ -2,7 +2,8 @@ name: ETH meter hourly
 
 on:
   schedule:
-    - cron: "1 * * * *"        # minute 1 of every hour, UTC. GitHub can start scheduled runs a few minutes late.
+    - cron: "13 * * * *"       # every hour at :13 UTC (GitHub drops many runs scheduled near :00 at busy times)
+    - cron: "43 * * * *"       # backup run at :43; each run only adds hours closed since the last one
   workflow_dispatch:            # "Run workflow" button: first run, or a manual refresh
   push:
     branches: [main]            # redeploy straight away when the code changes

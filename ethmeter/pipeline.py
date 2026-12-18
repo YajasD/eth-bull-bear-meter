@@ -9,7 +9,7 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from . import alerts, core, etf, explain, situation, sources, store, structure, validate
+from . import alerts, core, etf, explain, master, situation, sources, store, structure, validate
 
 FIRST_CANDLE = pd.Timestamp("2019-06-01")  # Binance spot; 200-day warm-up -> first reading Dec 2019
 FIRST_FUNDING = pd.Timestamp("2019-10-01")
@@ -113,6 +113,7 @@ def run_compute(con, h: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict,
     today = pd.Timestamp.now("UTC").tz_localize(None).normalize()
     fg_starting = len(fg) > 0 and fg.index.min() >= today  # first reading(s) only today: scored from tomorrow, not stale
     meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src, "etf_flows": et, "price": h.close,
+            "fg_series": fg, "funding_all": {ex: store.funding(con, ex) for ex in FUNDING_ORDER},
             "fg_starting": bool(fg_starting), "fg_today": float(fg.iloc[-1]) if len(fg) and fg.index[-1] >= today else None,
             "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance")}
     return h, out, meta
@@ -233,8 +234,14 @@ def alerts_json(out: dict) -> dict:
                        for e in ev if e["alert"] != "low_no_confirm"]}
 
 
+def master_rows(h, out, meta) -> pd.DataFrame:
+    fund = {ex: s for ex, s in (meta.get("funding_all") or {}).items() if len(s)}
+    used = meta.get("funding_source") if meta.get("funding_source") in fund else None
+    return master.build(h, out, meta.get("fg_series"), fund, used, meta.get("etf_flows"))
+
+
 def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sample=False, with_validation=True,
-               note: str | None = None):
+               note: str | None = None, master_df: pd.DataFrame | None = None):
     d = pathlib.Path(outdir)
     d.mkdir(parents=True, exist_ok=True)
     dump = lambda name, obj: (d / name).write_text(json.dumps(obj, separators=(",", ":"), default=str))
@@ -254,3 +261,7 @@ def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sa
     dump("alerts.json", alerts_json(out))
     if with_validation or not (d / "validation.json").exists():
         dump("validation.json", validate.run(h, out))
+    if master_df is not None and len(master_df):
+        n = master.to_csv_gz(master_df, d / "eth_meter_master.csv.gz")
+        (d / "eth_meter_master_columns.md").write_text(master.dictionary_md())
+        print(f"master dataset: {len(master_df):,} rows x {master_df.shape[1]} columns, {n / 1e6:.1f} MB gzipped")

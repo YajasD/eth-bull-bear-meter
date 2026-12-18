@@ -1,6 +1,8 @@
 # ETH Bull/Bear Meter: live website
 
-**Live site:** https://yajasd.github.io/eth-bull-bear-meter/ (updates at minute 1 of every UTC hour)
+**Live site:** https://yajasd.github.io/eth-bull-bear-meter/ (updates every hour)
+
+**Master dataset (hourly, all inputs, no lookahead):** https://yajasd.github.io/eth-bull-bear-meter/data/eth_meter_master.csv.gz · [column guide](https://yajasd.github.io/eth-bull-bear-meter/data/eth_meter_master_columns.md)
 
 The site shows one ETH meter from 0 (extremely bearish) to 100 (extremely bullish). It is recalculated after every hourly close and follows `ETH_Bull_Bear_Meter_Spec.md` v1.0. The job runs at minute 1 of every UTC hour. Each run:
 
@@ -15,6 +17,7 @@ ethmeter/explain.py    value text + one-line reason per input
 ethmeter/alerts.py     section-5 alerts: conditions, rising-edge events, 24h cooldown
 ethmeter/validate.py   section-7 validation (bands, long-only ≥ 60, correlations)
 ethmeter/structure.py  market structure + plain-English thesis per timeframe — display only, not scored
+ethmeter/master.py     master dataset: one row per hour with every input known at that hour (append-only), published as site/data/eth_meter_master.csv.gz
 ethmeter/etf.py        ETF flows section: latest day, 7/30-day totals, earlier windows, streak, trend text, 90-day bars
 ethmeter/situation.py  "Right now" blurb and support/resistance ladder from swing points — display only
 ethmeter/sources.py    HTTP fetchers (stdlib urllib only)

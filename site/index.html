@@ -252,6 +252,8 @@ td.id{color:var(--mute);font-variant-numeric:tabular-nums;width:3em}td.cv{font-w
       <h3 style="margin-top:24px">Data sources</h3>
       <ul><li>ETHUSDT 1h candles: Binance spot public market data.</li><li>Fear &amp; Greed: ethereumfear.com only (Ethereum-specific), read hourly; each day's last reading is used from the next day. It publishes no history, so F1 builds up from the first live day.</li><li>Funding: ETH perpetuals only: Binance USDⓈ-M ETHUSDT; OKX ETH-USDT-SWAP, Bybit ETHUSDT or Hyperliquid ETH as fallbacks.</li><li>ETF flows: Farside Investors' daily US spot ETH ETF table (US$m), checked hourly until the previous day is complete (usually by 13:30 IST); SoSoValue as an optional fallback.</li></ul>
       <p id="srcstat"></p>
+      <h3 style="margin-top:24px">Master dataset</h3>
+      <p>Every hour's candle, Fear &amp; Greed, funding, ETF flows, meter v1/v2, part and input scores, as known at that hour (no lookahead). One row per hour since Dec 2019, growing every hour. <a href="data/eth_meter_master.csv.gz">Download (CSV, gzipped)</a> · <a href="data/eth_meter_master_columns.md">column guide</a></p>
     </div>
     <div>
       <h3>Validation: next-30-day ETH return by band</h3>

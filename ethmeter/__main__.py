@@ -75,10 +75,12 @@ def finish(con, a, full: bool):
     h, out, meta = pipeline.run_compute(con)
     added = store.append_meter(con, pipeline.meter_rows(out))
     print(f"appended {added} hourly readings")
+    m_added = store.append_master(con, pipeline.master_rows(h, out, meta))
+    print(f"master dataset: appended {m_added} rows")
     print_reading(out, "v1"); print_reading(out, "v2")
     hour = out["m1"].index[-1].hour
     pipeline.write_site(a.out, h, out, meta, store.status(con), store.meter_history(con),
-                        with_validation=full or hour == 23)
+                        with_validation=full or hour == 23, master_df=store.master(con))
     return 0
 
 

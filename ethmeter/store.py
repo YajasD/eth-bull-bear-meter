@@ -143,3 +143,37 @@ def record(con, source: str, ok: bool, error: str = "") -> None:
 def status(con) -> dict:
     return {s: {"last_ok": lo, "last_try": lt, "failures": f, "error": e}
             for s, lo, lt, f, e in con.execute("SELECT * FROM source_status")}
+
+
+# master dataset (append-only) ---------------------------------------
+def append_master(con, df: pd.DataFrame) -> int:
+    """Append rows newer than the last stored hour; never rewrite. New columns are added as they appear.
+    First fill marks rows 'rebuilt'; afterwards the newest hour is 'live' and any catch-up hours 'late'."""
+    have = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='master_hourly'").fetchone()
+    df = df.copy()
+    df.index = df.index.strftime("%Y-%m-%d %H:%M")
+    if have:
+        (last,) = con.execute("SELECT MAX(time_utc) FROM master_hourly").fetchone()
+        new = df[df.index > last] if last else df
+        if new.empty:
+            return 0
+        new = new.assign(recorded=["late"] * (len(new) - 1) + ["live"])
+        cols = {r[1] for r in con.execute("PRAGMA table_info(master_hourly)")}
+        for c in new.columns:
+            if c not in cols:
+                con.execute(f'ALTER TABLE master_hourly ADD COLUMN "{c}"')
+    else:
+        new = df.assign(recorded="rebuilt")
+        new.iloc[-1, new.columns.get_loc("recorded")] = "live"
+    new.index.name = "time_utc"
+    new.to_sql("master_hourly", con, if_exists="append", index=True, chunksize=5000)
+    if not have:
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS master_time ON master_hourly(time_utc)")
+    con.commit()
+    return len(new)
+
+
+def master(con) -> pd.DataFrame:
+    if not con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='master_hourly'").fetchone():
+        return pd.DataFrame()
+    return pd.read_sql("SELECT * FROM master_hourly ORDER BY time_utc", con).set_index("time_utc")
