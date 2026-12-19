@@ -1,0 +1,41 @@
+name: ETH meter clock
+
+# GitHub's own schedule skips many runs at busy times (gaps of 3-6 hours were seen), so this job
+# acts as the clock: it starts the hourly update 2 minutes after every hourly close, for about
+# 5.5 hours, then starts a fresh copy of itself. The schedule below restarts it if the chain breaks,
+# and the :13/:43 schedules in hourly.yml stay as a backup.
+
+on:
+  schedule:
+    - cron: "7 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/clock.yml"]
+
+permissions:
+  actions: write                # allowed to start workflow runs in this repo
+
+concurrency:
+  group: eth-meter-clock
+  cancel-in-progress: true      # only one clock at a time; a newer one takes over
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Start the hourly update after each hourly close
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          end=$(( $(date +%s) + 5*3600 + 30*60 ))
+          while :; do
+            now=$(date +%s)
+            next=$(( (now / 3600 + 1) * 3600 + 120 ))
+            [ "$next" -gt "$end" ] && break
+            sleep $(( next - now ))
+            echo "$(date -u '+%F %H:%M') starting hourly update"
+            gh workflow run hourly.yml -R "$GITHUB_REPOSITORY" --ref main || echo "could not start it this hour"
+          done
+          gh workflow run clock.yml -R "$GITHUB_REPOSITORY" --ref main
