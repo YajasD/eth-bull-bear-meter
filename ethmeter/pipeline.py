@@ -314,6 +314,33 @@ def master_rows(h, out, meta) -> pd.DataFrame:
     return master.build(h, out, meta.get("fg_series"), fund, meta.get("funding_source"), meta.get("etf_flows"))
 
 
+def pin_to_master(lj: dict, m: pd.DataFrame) -> None:
+    """If this hour is already in the master file, publish exactly what was recorded there (meter, labels, part
+    and input scores, weights, rule_version), so a later run, e.g. after a rule change, cannot re-score a
+    published hour. Text, alerts and checks stay as computed now."""
+    key = pd.Timestamp(lj["as_of"]).tz_localize(None).strftime("%Y-%m-%d %H:%M")
+    if key not in m.index:
+        lj["recorded_as"] = None
+        return
+    r = m.loc[key]
+    num = lambda c: (None if c not in r or pd.isna(r[c]) else float(r[c]))
+    for v in ("v1", "v2"):
+        blk = lj[v]
+        blk["meter"], blk["label"] = _r(num(f"meter_{v}"), 1), r.get(f"label_{v}", blk["label"])
+        w = {p["id"]: (num(f"w2_{p['id']}") if v == "v2" else float(p["weight"])) for p in blk["parts"]}
+        sc = {p["id"]: num(f"{v}_{p['id']}") for p in blk["parts"]}
+        tot = sum(x for x in w.values() if x)
+        for p in blk["parts"]:
+            k = p["id"]
+            p["score"], p["active"] = _r(sc[k]), bool(w[k])
+            p["points"] = _r(50 * w[k] * sc[k] / tot, 1) if w[k] and sc[k] is not None and tot else None
+    for inp in lj["inputs"]:
+        if inp["id"] in r.index:
+            inp["score"] = _r(num(inp["id"]))
+    lj["rule_version"] = r.get("rule_version", lj["rule_version"])
+    lj["recorded_as"] = r.get("recorded")
+
+
 def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sample=False, with_validation=True,
                note: str | None = None, master_df: pd.DataFrame | None = None):
     d = pathlib.Path(outdir)
@@ -329,6 +356,8 @@ def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sa
     W2 = core.effective_weights(out["scores"].iloc[[-1]], "v2").iloc[0]
     lj["etf"] = etf.summary(meta.get("etf_flows"), meta.get("price", h.close), out["scores"].iloc[-1].to_dict(),
                             g["points"] if g else None, float(W2["G"] / W2.sum()) if W2.sum() else None)
+    if master_df is not None and len(master_df):
+        pin_to_master(lj, master_df)
     dump("latest.json", lj)
     dump("rules_changelog.json", {"current": core.RULE_VERSION,
                                   "versions": [{"rule_version": k, **v} for k, v in core.RULE_VERSIONS.items()]})

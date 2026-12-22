@@ -96,6 +96,8 @@ Research, not financial advice.
 - **Uncached latest reading.** GitHub Pages caches `data/latest.json` for 10 minutes. The same file is saved to the
   `data` branch on every run; read it through the GitHub API (cached at most 60 seconds, 60 requests/hour without a token):
   `curl -H "Accept: application/vnd.github.raw" https://api.github.com/repos/YajasD/eth-bull-bear-meter/contents/latest.json?ref=data`
+- **One record per hour.** Once an hour is in the master file, `latest.json` publishes exactly that row's meter, part and
+  input scores, weights and `rule_version` (`recorded_as` says live/late), even if a later run re-publishes it.
 - **Hour labels.** `as_of`, `candle_close_utc` and the master file's `time_utc` / `candle_close_utc` are all the close of
   the hourly candle (UTC); `candle_open_utc` is one hour earlier.
 - **Rules.** `rule_version` in `latest.json` and in every master row; changes are listed in `data/rules_changelog.json`
