@@ -18,6 +18,7 @@ from . import core
 
 DICTIONARY = [  # (column, meaning)
     ("time_utc", "Reading time = close of the hourly candle (UTC). The candle opened one hour earlier."),
+    ("candle_close_utc", "Same as time_utc, stated explicitly: the close of the hourly candle (UTC). The candle opened one hour earlier."),
     ("open,high,low,close,volume", "Binance spot ETHUSDT 1h candle that just closed (volume in ETH)."),
     ("meter_v1, label_v1", "Bull/bear meter v1 (parts A–E, backtested) and its band."),
     ("meter_v2, label_v2", "Meter v2 (adds F sentiment and G ETF flows). Part E counts only in a deep drawdown (25%+ below the 90-day high) with 2+ of the 6 reversal signs, scored (signs − 1) / 5; rows with rule_version before 2026-12-22 used signs / 6 whenever 25%+ below."),
@@ -32,7 +33,7 @@ DICTIONARY = [  # (column, meaning)
     ("etf_5d_usd_m, etf_5d_eth, etf_30d_usd_m", "Rolling 5-trading-day and 30-calendar-day net flow."),
     ("etf_streak_days, etf_streak_usd_m, etf_streak_eth", "Current same-direction streak (negative = outflows)."),
     ("recorded", "'live' if written by the hourly job at that hour; 'late' if written by a later run after a missed hour (using only data that existed by then); 'rebuilt' if reconstructed from history. Live and late rows are never rewritten."),
-    ("rule_version", "Scoring rules the row was computed under: " + "; ".join(f"{k}: {v}" for k, v in core.RULE_VERSIONS.items())
+    ("rule_version", "Scoring rules the row was computed under: " + "; ".join(f"{k}: {v['change']}" for k, v in core.RULE_VERSIONS.items())
      + " Rebuilt rows always follow the current rules; live and late rows keep the rules in force when they were written."),
 ]
 
@@ -95,11 +96,12 @@ def build(h: pd.DataFrame, out: dict, fg: pd.Series | None, funding: dict[str, p
     for c in ("etf_date",):
         if c in df:
             df[c] = pd.to_datetime(df[c]).dt.strftime("%Y-%m-%d").where(pd.notna(df[c]), None)
+    df["candle_close_utc"] = df.index.strftime("%Y-%m-%d %H:%M")
     df["rule_version"] = core.RULE_VERSION
     return df
 
 
-TEXT_COLS = {"label_v1", "label_v2", "fg_time", "fund_used_source", "etf_date", "recorded", "rule_version"}
+TEXT_COLS = {"label_v1", "label_v2", "fg_time", "fund_used_source", "etf_date", "recorded", "rule_version", "candle_close_utc"}
 
 
 def to_csv_gz(df: pd.DataFrame, path: pathlib.Path) -> int:

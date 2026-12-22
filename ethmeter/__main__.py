@@ -83,7 +83,7 @@ def finish(con, a, full: bool, refresh_history: bool = False):
         print(f"master dataset: refreshed {store.refresh_rebuilt(con, rows)} rebuilt rows")
     m_added = store.append_master(con, rows)
     if (filled := store.fill_rule_versions(con, core.RULE_VERSION)):
-        print(f"master dataset: rule_version filled on {filled} rows")
+        print(f"master dataset: rule_version/candle_close_utc filled on {filled} rows")
     store.set_meta(con, "model_version", core.MODEL_VERSION)
     print(f"master dataset: appended {m_added} rows")
     print_reading(out, "v1"); print_reading(out, "v2")

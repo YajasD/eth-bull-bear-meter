@@ -186,7 +186,7 @@ def etf_flows_farside(url: str = FARSIDE_ETH) -> pd.Series:
     req = urllib.request.Request(url, headers=BROWSER_UA)
     with urllib.request.urlopen(req, timeout=30) as r:
         html = r.read().decode("utf-8", "replace")
-    out = {}
+    out, rejected = {}, []
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, flags=re.S | re.I):
         cells = [re.sub(r"<[^>]+>", "", c).replace("&nbsp;", " ").strip()
                  for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, flags=re.S | re.I)]
@@ -195,11 +195,33 @@ def etf_flows_farside(url: str = FARSIDE_ETH) -> pd.Series:
         if any(c.strip() == "-" for c in cells[1:-1]):
             continue
         total = _num(cells[-1])
-        if total is not None:
-            out[pd.to_datetime(cells[0], format="%d %b %Y")] = total
+        if total is None:
+            continue
+        day = pd.to_datetime(cells[0], format="%d %b %Y")
+        funds = [_num(c) for c in cells[1:-1]]
+        why = etf_row_problem(total, funds)
+        if why:
+            rejected.append({"date": str(day.date()), "total_usd_m": total, "problem": why})
+            continue
+        out[day] = total
     if not out:
         raise ValueError("Farside: flow table not found (page blocked or layout changed)")
-    return pd.Series(out).sort_index()
+    s = pd.Series(out).sort_index()
+    s.attrs["rejected"] = rejected
+    return s
+
+
+ETF_MAX_DAY_USD_M = 2000.0  # about twice the largest day since launch ($1,018.8m on 2025-08-11)
+
+
+def etf_row_problem(total: float, funds: list) -> str | None:
+    """Plausibility checks on one Farside row; a failing row is not stored (any earlier value is kept)."""
+    if abs(total) > ETF_MAX_DAY_USD_M:
+        return f"daily total {total:+,.1f} $m is beyond +-{ETF_MAX_DAY_USD_M:,.0f} $m"
+    vals = [f for f in funds if f is not None]
+    if vals and abs(sum(vals) - total) > max(1.0, 0.01 * abs(total)):
+        return f"total {total:+,.1f} $m does not match the sum of the funds {sum(vals):+,.1f} $m (layout may have changed)"
+    return None
 
 
 def etf_flows_sosovalue(api_key: str) -> pd.Series:
@@ -214,3 +236,16 @@ def etf_flows_sosovalue(api_key: str) -> pd.Series:
     if s.empty:
         raise ValueError("SoSoValue: empty response")
     return s.sort_index()
+
+
+# ------------------------------------------------------------------ second price source (check only)
+def coinbase_close(open_utc: pd.Timestamp) -> float:
+    """Close of Coinbase's ETH-USD hourly candle that opened at open_utc. Used only to flag a bad Binance candle."""
+    t0 = pd.Timestamp(open_utc)
+    url = ("https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=3600"
+           f"&start={t0.strftime('%Y-%m-%dT%H:%M:%SZ')}&end={(t0 + pd.Timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')}")
+    rows = get_json(url)  # [time, low, high, open, close, volume], time = candle open (unix seconds)
+    for r in rows:
+        if pd.Timestamp(int(r[0]), unit="s") == t0:
+            return float(r[4])
+    raise ValueError(f"Coinbase: no candle for {t0}")

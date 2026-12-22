@@ -90,3 +90,16 @@ F&G: ethereumfear.com only, read every 6 hours and used from the moment it is re
 The workspace this was built in had no internet access, so the fetchers in `sources.py` were written to each API's documented format but haven't run against the live endpoints. The ethereumfear.com reader matches the page as served in Dec 2026 (title, og:title and heading all carry the number). If the layout changes it fails safely: F1 goes stale and v2 rescales without it. Check the first live run's log and `sources` in `latest.json`. Part F remains provisional until the section-7 validation is run on full history.
 
 Research, not financial advice.
+
+## For bots and agents
+
+- **Uncached latest reading.** GitHub Pages caches `data/latest.json` for 10 minutes. The same file is saved to the
+  `data` branch on every run; read it through the GitHub API (cached at most 60 seconds, 60 requests/hour without a token):
+  `curl -H "Accept: application/vnd.github.raw" https://api.github.com/repos/YajasD/eth-bull-bear-meter/contents/latest.json?ref=data`
+- **Hour labels.** `as_of`, `candle_close_utc` and the master file's `time_utc` / `candle_close_utc` are all the close of
+  the hourly candle (UTC); `candle_open_utc` is one hour earlier.
+- **Rules.** `rule_version` in `latest.json` and in every master row; changes are listed in `data/rules_changelog.json`
+  (also on the `data` branch). `v2_previous_rules` in `latest.json` gives v2 under the previous rules for two weeks after a change.
+- **Checks.** `checks` in `latest.json`: Binance close vs Coinbase ETH-USD (flag only, 1% threshold), the Fear & Greed
+  value with when it was read, and the ETF trading day with when it was fetched and any rows rejected by the
+  plausibility checks (total beyond $2bn a day, or not matching the sum of the funds).

@@ -234,7 +234,7 @@ _LEGACY_RULES = [("2026-12-18 04:00", "2026-12-17"), ("2026-12-18 05:00", "2026-
 
 
 def fill_rule_versions(con, current: str) -> int:
-    """Fill rule_version where it is empty, without touching any other value. Rebuilt rows follow the current
+    """Fill rule_version and candle_close_utc where empty, without touching any other value. Rebuilt rows follow the current
     rules; live/late rows written before the column existed get the rules that were in force when written."""
     cols = {r[1] for r in con.execute("PRAGMA table_info(master_hourly)")}
     if not cols:
@@ -248,5 +248,8 @@ def fill_rule_versions(con, current: str) -> int:
                          "AND time_utc>? AND time_utc<=?", (ver, lo, hi)).rowcount
         lo = hi
     n += con.execute("UPDATE master_hourly SET rule_version=? WHERE rule_version IS NULL", (current,)).rowcount
+    if "candle_close_utc" not in cols:
+        con.execute('ALTER TABLE master_hourly ADD COLUMN "candle_close_utc"')
+    n += con.execute("UPDATE master_hourly SET candle_close_utc=time_utc WHERE candle_close_utc IS NULL").rowcount
     con.commit()
     return n

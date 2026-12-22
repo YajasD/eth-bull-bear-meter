@@ -93,6 +93,10 @@ def fetch_etf(con) -> None:
     s = attempt(con, "etf_farside", sources.etf_flows_farside)
     if s is not None:
         store.upsert_etf(con, "farside", s)
+        rej = s.attrs.get("rejected", [])
+        store.set_meta(con, "etf_rejected", json.dumps(rej))
+        for r in rej[-3:]:
+            print(f"[warn] etf_farside: rejected {r['date']}: {r['problem']}")
         return
     key = os.environ.get("SOSO_API_KEY")
     if key:
@@ -143,8 +147,27 @@ def run_compute(con, h: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict,
     meta = {"fg_source": fg_src, "funding_source": fu_src, "etf_source": et_src, "etf_flows": et, "price": h.close,
             "fg_series": fg, "funding_all": {ex: store.funding(con, ex) for ex in FUNDING_ORDER},
             "fg_starting": False, "fg_today": None,
-            "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance")}
+            "hl_funding": store.funding(con, "hyperliquid"), "binance_funding": store.funding(con, "binance"),
+            "etf_rejected": json.loads(store.get_meta(con, "etf_rejected") or "[]"),
+            "price_check": price_check(con, h)}
     return h, out, meta
+
+
+PRICE_CHECK_PCT = 1.0
+
+
+def price_check(con, h: pd.DataFrame) -> dict:
+    """Compare the latest Binance ETHUSDT close with Coinbase ETH-USD for the same hour. Flag only: the meter
+    always uses Binance. USDT usually trades within about 0.1% of USD, so a gap over 1% points to a bad candle."""
+    t_open = h.index[-1]
+    out = {"candle_close_utc": _iso(t_open + pd.Timedelta(hours=1)), "binance_close": _r(h.close.iloc[-1], 2),
+           "reference": "Coinbase ETH-USD", "threshold_pct": PRICE_CHECK_PCT}
+    cb = attempt(con, "price_check_coinbase", lambda: sources.coinbase_close(t_open))
+    if cb is None:
+        return {**out, "reference_close": None, "diff_pct": None, "status": "unavailable"}
+    diff = (h.close.iloc[-1] / cb - 1) * 100
+    return {**out, "reference_close": _r(cb, 2), "diff_pct": _r(diff, 3),
+            "status": "ok" if abs(diff) <= PRICE_CHECK_PCT else "mismatch"}
 
 
 def meter_rows(out: dict) -> pd.DataFrame:
@@ -228,8 +251,32 @@ def latest_json(h, out, meta, status: dict, sample: bool = False) -> dict:
     if len(hl) and len(bn):
         last24 = lambda x: x[x.index > x.index[-1] - pd.Timedelta(hours=24)].mean() * 100
         f3 = {"hyperliquid_24h": _r(last24(hl), 4), "binance_24h": _r(last24(bn), 4)}
+    # v2 under the previous rules (2026-12-18b: part E = signs / 6 whenever 25%+ below), published for two weeks
+    sc_old = out["scores"].iloc[[i]].copy()
+    sc_old["E_v2"], sc_old["E_active"] = sc_old["E"], float(frow["dd90"] < -0.25)
+    m_old = float(core.meter(sc_old, "v2")[0].iloc[0])
+    st_fg, st_etf, st_px = status.get("fg_ethereumfear", {}), status.get("etf_farside", {}), status.get("binance_klines", {})
+    fg_v, fg_t = srow.get("fg"), srow.get("fg_time")
+    checks = {
+        "price": meta.get("price_check"),
+        "fear_greed": {"source": "ethereumfear.com", "value": _r(fg_v, 0),
+                       "read_at_utc": _iso(fg_t) if fg_t is not None and pd.notna(fg_t) else None,
+                       "in_range": bool(pd.notna(fg_v) and 0 <= fg_v <= 100) if fg_v is not None else None,
+                       "last_ok_utc": st_fg.get("last_ok"), "failures_in_a_row": st_fg.get("failures")},
+        "etf": {"source": meta.get("etf_source"), "trading_day": fresh["etf"]["last_day"],
+                "used_from_utc": _iso(pd.Timestamp(srow["etf_date"]) + core.ETF_DELAY) if pd.notna(srow.get("etf_date")) else None,
+                "fetched_at_utc": st_etf.get("last_ok"), "failures_in_a_row": st_etf.get("failures"),
+                "max_day_usd_m": sources.ETF_MAX_DAY_USD_M, "rejected_rows": meta.get("etf_rejected", [])[-5:]},
+        "candles": {"source": "Binance ETHUSDT spot", "fetched_at_utc": st_px.get("last_ok")},
+    }
     return {
         "sample": sample, "generated_at": _iso(now), "as_of": _iso(t_read), "close": _r(frow["close"], 2),
+        "candle_open_utc": _iso(f.index[i]), "candle_close_utc": _iso(t_read),
+        "rule_version": core.RULE_VERSION, "rules_changelog": "data/rules_changelog.json",
+        "v2_previous_rules": {"rule_version": "2026-12-18b", "meter": _r(m_old, 1), "label": core.label(m_old),
+                              "published_until": "2027-01-05",
+                              "note": "v2 with the part E rule used before 2026-12-22 (signs / 6 whenever 25%+ below the 90-day high)."},
+        "checks": checks,
         "v1": version("v1"), "v2": version("v2"),
         "inputs": [{"id": k, "part": p, "name": n, "score": _r(srow.get(k)), "current": cur.get(k, "n/a"),
                     "value": texts.get(k, ("n/a", ""))[0], "reason": texts.get(k, ("", "Not enough data"))[1]}
@@ -283,6 +330,8 @@ def write_site(outdir: str | pathlib.Path, h, out, meta, status, stored=None, sa
     lj["etf"] = etf.summary(meta.get("etf_flows"), meta.get("price", h.close), out["scores"].iloc[-1].to_dict(),
                             g["points"] if g else None, float(W2["G"] / W2.sum()) if W2.sum() else None)
     dump("latest.json", lj)
+    dump("rules_changelog.json", {"current": core.RULE_VERSION,
+                                  "versions": [{"rule_version": k, **v} for k, v in core.RULE_VERSIONS.items()]})
     dump("structure.json", st)
     dump("history.json", history_json(out, stored))
     dump("alerts.json", alerts_json(out))

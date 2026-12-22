@@ -301,11 +301,15 @@ def sentiment_scores(idx: pd.DatetimeIndex, fg: pd.Series | None, funding: pd.Se
 # ---------------------------------------------------------------- meter
 # Scoring-rule versions. Each master row records the one it was computed under (column rule_version).
 # Add a new entry and bump RULE_VERSION whenever a scoring rule changes.
-RULE_VERSIONS = {
-    "2026-12-17": "Launch rules: F2 funding scored in part F; Fear & Greed used from the day after publication.",
-    "2026-12-18a": "F2 funding shown but not scored.",
-    "2026-12-18b": "Fear & Greed read every 6 hours and used from the moment it is read.",
-    "2026-12-22": "v2 part E counts only with 2+ reversal signs, scored (signs - 1) / 5.",
+RULE_VERSIONS = {  # id -> when it went live and what changed (published as data/rules_changelog.json)
+    "2026-12-17": {"deployed_utc": "2026-12-17T04:59Z", "first_live_row": "2026-12-18 04:00",
+                   "change": "Launch rules: F2 funding scored in part F; Fear & Greed used from the day after publication."},
+    "2026-12-18a": {"deployed_utc": "2026-12-18T05:15Z", "first_live_row": "2026-12-18 05:00",
+                    "change": "F2 funding shown but not scored (a 2020-26 test found the contrarian rule pointed the wrong way)."},
+    "2026-12-18b": {"deployed_utc": "2026-12-18T06:22Z", "first_live_row": "2026-12-18 06:00",
+                    "change": "Fear & Greed read every 6 hours and used from the moment it is read (was: next day)."},
+    "2026-12-22": {"deployed_utc": "2026-12-22T07:02Z", "first_live_row": "2026-12-22 08:00",
+                   "change": "v2 part E counts only with 2+ reversal signs, scored (signs - 1) / 5 (was: signs / 6 whenever 25%+ below the 90-day high)."},
 }
 RULE_VERSION = "2026-12-22"
 MODEL_VERSION = "2026-12-22 v2: part E needs 2+ signs, scored (signs-1)/5"  # change this whenever scoring rules change

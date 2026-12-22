@@ -56,6 +56,8 @@ jobs:
           tmp=$(mktemp -d)
           gzip -c eth.db > "$tmp/eth.db.gz"
           cp site/data/validation.json "$tmp/" 2>/dev/null || true
+          # uncached copies (GitHub Pages caches for 10 minutes); read via the GitHub API, see README
+          cp site/data/latest.json site/data/rules_changelog.json "$tmp/" 2>/dev/null || true
           cd "$tmp"
           git init -q -b data
           git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" add .

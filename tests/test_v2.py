@@ -50,3 +50,16 @@ def test_part_e_v2_needs_two_signs():
 
 if __name__ == "__main__":
     test_part_e_v2_needs_two_signs()
+
+
+def test_etf_row_checks():
+    from ethmeter import sources
+    assert sources.etf_row_problem(50.0, [20.0, 30.0, None]) is None
+    assert "beyond" in sources.etf_row_problem(2500.0, [2500.0])
+    assert "does not match" in sources.etf_row_problem(50.0, [20.0, 10.0])
+    assert sources.etf_row_problem(50.0, [20.0, 30.4]) is None          # rounding tolerated
+    print("etf checks OK")
+
+
+if __name__ == "__main__":
+    test_etf_row_checks()
