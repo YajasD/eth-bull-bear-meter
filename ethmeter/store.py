@@ -224,3 +224,29 @@ def fg_obs(con, source: str) -> pd.Series:
     seen = set(s.index.normalize())
     legacy = pd.Series({t + pd.Timedelta(hours=5): v for t, v in d.items() if t not in seen}, dtype=float)
     return pd.concat([legacy, s]).sort_index() if len(legacy) else s
+
+
+# Rules in force when each live/late row was written before rule_version was stored (from the GitHub run history):
+# 18 Dec 04:00 was written at 04:08 UTC (launch rules), 05:00 at 05:15 (funding unscored, deployed 05:15),
+# 06:00 at 06:22 (F&G every 6h, deployed 06:22); everything up to 22 Dec 07:00 (written 07:02, before the
+# part E change was deployed at 07:02:33) used those rules.
+_LEGACY_RULES = [("2026-12-18 04:00", "2026-12-17"), ("2026-12-18 05:00", "2026-12-18a"), ("2026-12-22 07:00", "2026-12-18b")]
+
+
+def fill_rule_versions(con, current: str) -> int:
+    """Fill rule_version where it is empty, without touching any other value. Rebuilt rows follow the current
+    rules; live/late rows written before the column existed get the rules that were in force when written."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(master_hourly)")}
+    if not cols:
+        return 0
+    if "rule_version" not in cols:
+        con.execute('ALTER TABLE master_hourly ADD COLUMN "rule_version"')
+    n = con.execute("UPDATE master_hourly SET rule_version=? WHERE rule_version IS NULL AND recorded='rebuilt'", (current,)).rowcount
+    lo = ""
+    for hi, ver in _LEGACY_RULES:
+        n += con.execute("UPDATE master_hourly SET rule_version=? WHERE rule_version IS NULL AND recorded!='rebuilt' "
+                         "AND time_utc>? AND time_utc<=?", (ver, lo, hi)).rowcount
+        lo = hi
+    n += con.execute("UPDATE master_hourly SET rule_version=? WHERE rule_version IS NULL", (current,)).rowcount
+    con.commit()
+    return n

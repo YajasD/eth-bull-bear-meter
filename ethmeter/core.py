@@ -299,6 +299,15 @@ def sentiment_scores(idx: pd.DatetimeIndex, fg: pd.Series | None, funding: pd.Se
 
 
 # ---------------------------------------------------------------- meter
+# Scoring-rule versions. Each master row records the one it was computed under (column rule_version).
+# Add a new entry and bump RULE_VERSION whenever a scoring rule changes.
+RULE_VERSIONS = {
+    "2026-12-17": "Launch rules: F2 funding scored in part F; Fear & Greed used from the day after publication.",
+    "2026-12-18a": "F2 funding shown but not scored.",
+    "2026-12-18b": "Fear & Greed read every 6 hours and used from the moment it is read.",
+    "2026-12-22": "v2 part E counts only with 2+ reversal signs, scored (signs - 1) / 5.",
+}
+RULE_VERSION = "2026-12-22"
 MODEL_VERSION = "2026-12-22 v2: part E needs 2+ signs, scored (signs-1)/5"  # change this whenever scoring rules change
 DISPLAY_ONLY = {"F2"}  # computed and shown, but not averaged into its part. Funding was tested on Binance's
                        # 2020-26 history: contrarian scoring pointed the wrong way (crowded longs were followed by
