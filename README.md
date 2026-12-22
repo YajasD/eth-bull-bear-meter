@@ -8,7 +8,7 @@ The site shows one ETH meter from 0 (extremely bearish) to 100 (extremely bullis
 
 1. fetches the newly **closed** ETHUSDT 1h candles from Binance and appends them to SQLite (`candles_1h`);
 2. fetches funding (Binance, with OKX → Bybit → Hyperliquid as fallbacks), Ethereum Fear & Greed (ethereumfear.com only) and US spot ETH ETF flows (Farside Investors' daily table; SoSoValue if `SOSO_API_KEY` is set), and stores them;
-3. recomputes meter v1 (A–E, exactly as backtested) and v2 (v1's weights plus F sentiment and G ETF flows, both provisional; part E counts only in deep drawdowns; ETF flows scored in ETH) and appends the new reading to `meter_hourly` (readings are never rewritten);
+3. recomputes meter v1 (A–E, exactly as backtested) and v2 (v1's weights plus F sentiment and G ETF flows, both provisional; part E counts only in deep drawdowns with 2+ reversal signs, scored (signs − 1) / 5; ETF flows scored in ETH) and appends the new reading to `meter_hourly` (readings are never rewritten);
 4. writes `site/data/{latest,history,alerts,validation,structure}.json`. The static page reads these files and re-checks them every 5 minutes.
 
 ```

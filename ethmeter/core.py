@@ -299,23 +299,40 @@ def sentiment_scores(idx: pd.DatetimeIndex, fg: pd.Series | None, funding: pd.Se
 
 
 # ---------------------------------------------------------------- meter
-MODEL_VERSION = "2026-12-18 v2: F2 display-only; F&G read every 6h, used when read"  # change this whenever scoring rules change
+MODEL_VERSION = "2026-12-22 v2: part E needs 2+ signs, scored (signs-1)/5"  # change this whenever scoring rules change
 DISPLAY_ONLY = {"F2"}  # computed and shown, but not averaged into its part. Funding was tested on Binance's
                        # 2020-26 history: contrarian scoring pointed the wrong way (crowded longs were followed by
                        # +10.8% over 30 days) and added nothing beyond the price parts (partial corr -0.017).
 
 
+# v2 part E (from 2026-12-22): counts only in a deep drawdown with at least 2 of the 6 reversal signs, scored
+# (signs - 1) / 5. One sign alone (almost always the 30-day exhaustion flag) was followed by +0.3% over 30 days
+# on average, yet switched E's weight on and lifted a falling meter at 98 of 181 drawdown crossings.
+# 2+ signs were followed by +10% or more. v1 keeps the spec's rule (signs / 6, always weighted).
+E_V2_MIN_SIGNS = 2
+
+
+def e_v2(f: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """v2's part E score and whether it counts this hour."""
+    n = f[list(E_SIGNS)].sum(axis=1)
+    on = (f.dd90 < -0.25) & (n >= E_V2_MIN_SIGNS)
+    return ((n - 1) / 5).where(on), on.astype(float)
+
+
 def parts(scores: pd.DataFrame, version: str) -> pd.DataFrame:
-    return pd.DataFrame({p: scores[[k for k, (pp, _) in INPUTS.items()
-                                    if pp == p and k in scores and k not in DISPLAY_ONLY]].mean(axis=1)
-                         for p in WEIGHTS[version]}, index=scores.index)
+    pt = pd.DataFrame({p: scores[[k for k, (pp, _) in INPUTS.items()
+                                  if pp == p and k in scores and k not in DISPLAY_ONLY]].mean(axis=1)
+                       for p in WEIGHTS[version]}, index=scores.index)
+    if version == "v2" and "E_v2" in scores:
+        pt["E"] = scores["E_v2"]
+    return pt
 
 
-DYNAMIC_E = {"v1": False, "v2": True}  # v2: part E only carries weight in a deep drawdown (when it can score)
+DYNAMIC_E = {"v1": False, "v2": True}  # v2: part E only carries weight in a deep drawdown with 2+ reversal signs
 
 
 def effective_weights(scores: pd.DataFrame, version: str) -> pd.DataFrame:
-    """Per-hour weights: 0 for a part with no data; in v2 also 0 for E while price is not 25%+ below its 90-day high."""
+    """Per-hour weights: 0 for a part with no data; in v2 also 0 for E unless 25%+ below the 90-day high with 2+ signs."""
     pt = parts(scores, version)
     W = pt.notna().astype(float).mul(pd.Series(WEIGHTS[version]))
     if DYNAMIC_E[version] and "E_active" in scores:
@@ -337,7 +354,7 @@ def compute(h: pd.DataFrame, fg: pd.Series | None = None, funding: pd.Series | N
     """Everything for every hour after warm-up: features, scores, parts and both meters."""
     f = features(h)
     sc = pd.concat([price_scores(f), sentiment_scores(f.index, fg, funding, f.r7), etf_scores(f.index, etf, h.close)], axis=1)
-    sc["E_active"] = (f.dd90 < -0.25).astype(float)
+    sc["E_v2"], sc["E_active"] = e_v2(f)
     sl = slice(WARMUP, None)
     f, sc = f.iloc[sl], sc.iloc[sl]
     m1, p1 = meter(sc, "v1")

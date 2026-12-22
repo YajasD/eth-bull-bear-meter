@@ -146,6 +146,7 @@ def describe(f: dict, s: dict) -> dict[str, tuple[str, str]]:
         deep = f["dd90"] < -0.25
         out["E"] = (f"{abs(f['dd90']) * 100:.0f}% below 90-day high; {len(signs)}/6 signs",
                     (f"Deep drawdown with {len(signs)} of 6 bottoming signs" + (f" ({', '.join(signs)})" if signs else "")
+                     + ("" if len(signs) >= 2 else "; v2 needs 2+ signs to count part E")
                      if deep else "Not in a deep drawdown (needs >25% below the 90-day high) — reversal part inactive"))
     if _ok(f.get("etf_streak")):
         sc1 = s.get("G1")
