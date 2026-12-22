@@ -66,7 +66,25 @@ jobs:
         with:
           path: site
 
+      # GitHub's Pages API sometimes fails for a minute ("Fetching artifact metadata failed").
+      # The data is already saved above, so retry publishing instead of waiting for the next hour.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        run: sleep 90
+
+      - id: deploy3
+        if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Keep the schedule alive (GitHub pauses schedules on public repos after 60 quiet days)

@@ -37,5 +37,16 @@ jobs:
             sleep $(( next - now ))
             echo "$(date -u '+%F %H:%M') starting hourly update"
             gh workflow run hourly.yml -R "$GITHUB_REPOSITORY" --ref main || echo "could not start it this hour"
+            # If this hour's run fails, start it once more straight away (it fills in anything missed).
+            sleep 20
+            for i in $(seq 1 30); do
+              r=$(gh run list -R "$GITHUB_REPOSITORY" --workflow hourly.yml --event workflow_dispatch --limit 1 --json status,conclusion -q '.[0].status+" "+.[0].conclusion')
+              case "$r" in completed*) break;; esac
+              sleep 15
+            done
+            if [ "$r" != "completed success" ]; then
+              echo "$(date -u '+%F %H:%M') hourly update ended '$r'; starting it again"
+              gh workflow run hourly.yml -R "$GITHUB_REPOSITORY" --ref main || true
+            fi
           done
           gh workflow run clock.yml -R "$GITHUB_REPOSITORY" --ref main
