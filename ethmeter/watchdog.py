@@ -82,7 +82,8 @@ def run(ledger_dir: str, out: str) -> int:
 
     # 3. the published master file agrees with the ledger, line for line
     try:
-        m = pd.read_csv(io.BytesIO(gzip.decompress(_get(PAGES + "eth_meter_master.csv.gz"))), dtype={"time_utc": str})
+        m = pd.read_csv(io.BytesIO(gzip.decompress(_get(PAGES + "eth_meter_master.csv.gz"))), dtype={"time_utc": str},
+                        low_memory=False)
         m = m.set_index("time_utc")
         upto = led[led.candle_close_utc <= m.index.max()] if len(led) else led
         probs, bad = [], []
@@ -94,7 +95,7 @@ def run(ledger_dir: str, out: str) -> int:
             if str(row["recorded"]) != r.recorded:
                 bad.append(f"{t} recorded {row['recorded']} vs {r.recorded}"); continue
             for f in ("meter_v1", "meter_v2", "close"):
-                if abs(float(row[f]) - float(r[f])) > 1e-9:
+                if abs(float(row[f]) - float(r[f])) > 1e-5:  # the published CSV rounds to 6 decimals
                     bad.append(f"{t} {f} {row[f]} vs ledger {r[f]}"); break
         if bad:
             probs.append(f"{len(bad)} published master rows differ from the ledger (first: {bad[0]})")
