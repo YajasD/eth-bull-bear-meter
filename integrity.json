@@ -1,0 +1,24 @@
+{
+ "checked_at": "2027-01-02T18:02:32Z",
+ "status": "ok",
+ "checks": [
+  {
+   "check": "Permanent readings unchanged",
+   "ok": true,
+   "detail": "375 live/late readings, none changed"
+  },
+  {
+   "check": "Reconstructed history unchanged unless rules change",
+   "ok": true,
+   "detail": "unchanged"
+  },
+  {
+   "check": "Ledger intact and matching",
+   "ok": true,
+   "detail": "375 readings, chain verified, last 2027-01-02 18:00"
+  }
+ ],
+ "permanent_readings": 375,
+ "ledger_readings": 375,
+ "rule_version": "2026-12-22"
+}
