@@ -9,9 +9,10 @@ on:
     branches: [main]            # redeploy straight away when the code changes
 
 permissions:
-  contents: write               # save the database to the `data` branch; monthly keep-alive commit
+  contents: write               # save the database to the `data` branch; ledger; snapshots; keep-alive commit
   pages: write
   id-token: write
+  issues: write                 # open an alert issue if anything is off
 
 concurrency:
   group: eth-meter
@@ -62,11 +63,25 @@ jobs:
           # Remember how many permanent (live/late) readings we started with; the save step refuses to lose any.
           python -c "import sqlite3,os; c=sqlite3.connect('eth.db'); t=c.execute(\"select count(*) from sqlite_master where name='master_hourly'\").fetchone()[0]; print(c.execute(\"select count(*) from master_hourly where recorded!='rebuilt'\").fetchone()[0] if t else 0)" > permanent_before.txt
           echo "permanent readings at start: $(cat permanent_before.txt)"
+          python -m ethmeter integrity-snapshot --path "$RUNNER_TEMP/before.pkl"
+
+      - name: Fetch the append-only ledger
+        run: .github/scripts/fetch_ledger.sh "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
 
       - name: Hourly update (closed candles, funding, Fear & Greed, ETF flows; recompute; write site/data)
         run: python -m ethmeter update
         env:
           SOSO_API_KEY: ${{ secrets.SOSO_API_KEY }}
+
+      - name: Integrity check (permanent readings unchanged, ledger intact and matching)
+        id: integrity
+        run: |
+          set +e
+          python -m ethmeter integrity-check --before "$RUNNER_TEMP/before.pkl" --ledger-dir ledger-wt --append --report site/data/integrity.json
+          rc=$?
+          set -e
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" = "1" ]; then echo "::error::Integrity problem: nothing will be saved or published this hour."; exit 1; fi
 
       - name: Save database to the data branch (one commit, force-pushed, so history does not grow)
         run: |
@@ -79,12 +94,41 @@ jobs:
           gzip -c eth.db > "$tmp/eth.db.gz"
           cp site/data/validation.json "$tmp/" 2>/dev/null || true
           # uncached copies (GitHub Pages caches for 10 minutes); read via the GitHub API, see README
-          cp site/data/latest.json site/data/rules_changelog.json "$tmp/" 2>/dev/null || true
+          cp site/data/latest.json site/data/rules_changelog.json site/data/integrity.json "$tmp/" 2>/dev/null || true
           cd "$tmp"
           git init -q -b data
           git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" add .
           git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" commit -qm "db $(date -u +%FT%H:%MZ)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
+
+      # After the database is saved, so the ledger never holds a reading the database lacks.
+      - name: Add this hour to the ledger (normal push, never forced)
+        id: ledger
+        continue-on-error: true
+        run: |
+          cd ledger-wt
+          git add -A ledger
+          if git diff --cached --quiet; then echo "ledger: nothing new"; exit 0; fi
+          git -c user.name="eth-meter-bot" -c user.email="eth-meter-bot@users.noreply.github.com" commit -qm "ledger $(date -u +%FT%H:%MZ)"
+          git push -q origin HEAD:ledger
+
+      - name: Daily database snapshot (release "db-snapshots"; keeps 30 days and the 1st of each month)
+        id: snapshot
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(date -u +%F)
+          gh release view db-snapshots > /dev/null 2>&1 || gh release create db-snapshots --title "Database snapshots" \
+            --notes "Daily copies of the meter database (eth.db, gzipped). Kept: the last 30 days and the 1st of every month." --latest=false
+          if gh release view db-snapshots --json assets -q '.assets[].name' | grep -qx "eth-$day.db.gz"; then echo "snapshot for $day exists"; exit 0; fi
+          gzip -c eth.db > "eth-$day.db.gz"
+          gh release upload db-snapshots "eth-$day.db.gz"
+          cutoff=$(date -u -d '-30 days' +%F)
+          for n in $(gh release view db-snapshots --json assets -q '.assets[].name'); do
+            d=${n#eth-}; d=${d%.db.gz}
+            if [[ "$d" < "$cutoff" && "${d:8:2}" != "01" ]]; then gh release delete-asset db-snapshots "$n" -y; fi
+          done
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -123,3 +167,18 @@ jobs:
 
       - name: Fail (and e-mail the owner) if a data feed has been down for 3 runs
         run: python -m ethmeter health
+
+      - name: Alert the owner if anything is off
+        if: failure() || steps.integrity.outputs.rc == '2' || steps.ledger.outcome == 'failure' || steps.snapshot.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "**Hourly run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            if [ "${{ job.status }}" = "failure" ]; then echo "- The hourly run failed. If the integrity check failed, nothing was saved or published this hour."; fi
+            if [ "${{ steps.ledger.outcome }}" = "failure" ]; then echo "- The ledger could not be updated (the next run will catch up)."; fi
+            if [ "${{ steps.snapshot.outcome }}" = "failure" ]; then echo "- Today's database snapshot could not be saved."; fi
+            if [ -f site/data/integrity.json ]; then echo; echo "Integrity report:"; echo '```json'; cat site/data/integrity.json; echo '```'; fi
+          } > alert.md
+          .github/scripts/alert.sh "Meter alert: check the hourly run" alert.md

@@ -35,6 +35,8 @@ button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:2px soli
 .live{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none}.live.on{background:var(--sky);animation:p 1.6s infinite;color:var(--sky)}
 @media(max-width:760px){.px{order:1;margin-left:auto}.seg{order:2}}
 .banner{background:var(--amber);color:#2a1d00;font-size:14px;padding:8px 0}.banner[hidden]{display:none}
+.banner.bad{background:#b3261e;color:#fff}.banner.bad a{color:#fff;text-decoration:underline}
+.verified{color:var(--mute)}.verified b{color:#5fd3a6;font-weight:600}
 </style>
 <header class="top"><div class="wrap">
   <div class="brand">ETH <span>Bull/Bear</span> Meter</div>
@@ -43,6 +45,7 @@ button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:2px soli
   <div class="px" aria-live="polite"><b><span class="live" id="livedot"></span><span id="pxv">–</span></b><small id="pxs">loading price…</small></div>
 </div></header>
 <div class="banner" id="sample" hidden><div class="wrap" id="sampleText">Preview with synthetic sample data, not real ETH prices. The live site fills from the hourly job.</div></div>
+<div class="banner bad" id="integ" hidden><div class="wrap" id="integText"></div></div>
 <div class="banner" id="stale" hidden><div class="wrap" id="staleText"></div></div>
 
 <style>
@@ -283,7 +286,7 @@ td.id{color:var(--mute);font-variant-numeric:tabular-nums;width:3em}td.cv{font-w
 </div></section>
 
 <style>footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mute);font-size:14px}</style>
-<footer><div class="wrap">ETH Bull/Bear Meter · research tool, not financial advice · <span id="gen"></span></div></footer>
+<footer><div class="wrap">ETH Bull/Bear Meter · research tool, not financial advice · <span id="gen"></span> · <span id="verified" class="verified"></span></div></footer>
 
 <script>
 {
@@ -604,12 +607,29 @@ function renderEtf() {
 }
 $('ebars').addEventListener('pointermove', ev => { const b = ev.target.closest('i'); if (!b || !L || !L.etf) return; const [t, v] = L.etf.daily[+b.dataset.i]; $('etip').textContent = `${new Date(t + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'})}: ${(v > 0 ? '+' : v < 0 ? '−' : '')}$${Math.abs(v).toFixed(1)}m`; });
 const get = n => fetch(`data/${n}.json?t=${Math.floor(Date.now() / 60000)}`).then(r => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
+/* ---------- integrity: say clearly if the record could be wrong or out of date ---------- */
+let I = null;
+function renderIntegrity() {
+  const msgs = [];
+  if (L) {
+    const age = (Date.now() - Date.parse(L.candle_close_utc || L.as_of)) / 3600000;
+    if (age > 2.2) msgs.push(`The meter has not updated since ${fmtT(L.as_of, 'UTC')} UTC (${age.toFixed(1)} hours ago). Readings may be out of date.`);
+  }
+  if (I && I.status === 'problem') msgs.push('Integrity check failed: ' + I.checks.filter(c => !c.ok).map(c => `${c.check} (${c.detail})`).join(' · '));
+  if (I && I.status === 'warning') msgs.push('Integrity warning: ' + I.checks.filter(c => !c.ok).map(c => `${c.check} (${c.detail})`).join(' · '));
+  $('integ').hidden = !msgs.length || (L && L.sample);
+  $('integText').textContent = msgs.join(' ');
+  $('verified').innerHTML = I && I.status === 'ok'
+    ? `<b>✓ verified</b> ${esc(String(I.permanent_readings))} recorded readings unchanged and matching the ledger · checked ${esc(fmtT(I.checked_at, 'UTC'))} UTC`
+    : (I ? 'integrity: see banner' : '');
+}
 async function load() {
   try {
     [L, H, A] = await Promise.all([get('latest'), get('history'), get('alerts')]);
     renderLatest(); renderNow(); renderEtf(); renderEvents(); draw(); renderPx();
     S = await get('structure').catch(() => null); renderStructure();
     V = await get('validation').catch(() => null); renderValidation();
+    I = await get('integrity').catch(() => null); renderIntegrity();
   } catch (e) {
     $('mlabel').textContent = 'Data not available yet'; $('asof').textContent = 'The hourly job has not written data/latest.json.';
   }

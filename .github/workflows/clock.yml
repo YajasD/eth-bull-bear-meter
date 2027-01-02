@@ -48,5 +48,7 @@ jobs:
               echo "$(date -u '+%F %H:%M') hourly update ended '$r'; starting it again"
               gh workflow run hourly.yml -R "$GITHUB_REPOSITORY" --ref main || true
             fi
+            # Then the independent watchdog checks what was published.
+            gh workflow run watchdog.yml -R "$GITHUB_REPOSITORY" --ref main || echo "could not start the watchdog"
           done
           gh workflow run clock.yml -R "$GITHUB_REPOSITORY" --ref main

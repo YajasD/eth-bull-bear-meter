@@ -105,3 +105,21 @@ Research, not financial advice.
 - **Checks.** `checks` in `latest.json`: Binance close vs Coinbase ETH-USD (flag only, 1% threshold), the Fear & Greed
   value with when it was read, and the ETF trading day with when it was fetched and any rows rejected by the
   plausibility checks (total beyond $2bn a day, or not matching the sum of the funds).
+
+## Integrity: the record is never rewritten
+
+- **Permanent readings:** every reading recorded live (or late, after a missed hour) is permanent. Before anything is
+  saved, the hourly job checks that every permanent reading is still identical, value for value. If not, it saves and
+  publishes nothing and opens an alert issue.
+- **Ledger:** each permanent reading is also appended to `ledger/YYYY-MM.csv` on the `ledger` branch. It is
+  hash-chained (each line carries the hash of the one before) and pushed normally, never forced. The database must
+  match it exactly. Protect the branch in Settings → Branches (block force pushes and deletion).
+- **Reconstructed history** (`rebuilt` rows) changes only when the scoring rules change; any other change raises a warning.
+- **No rebuild on a failed download:** if the saved database can't be downloaded, the job stops. It starts from
+  scratch only when GitHub confirms no database exists.
+- **Snapshots:** a dated copy of the database is attached each day to the `db-snapshots` release (last 30 days + the
+  1st of each month).
+- **Watchdog:** a separate workflow checks what is published (freshness, the integrity report, the ledger chain,
+  and the live reading and master file against the ledger) after every update and at :27 each hour. Any problem
+  opens an issue labelled `meter-alert`, which closes itself once all checks pass again.
+- **Status:** `data/integrity.json` (also on the `data` branch); the site shows a red banner if anything is off.

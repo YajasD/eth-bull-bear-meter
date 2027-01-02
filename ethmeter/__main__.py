@@ -67,7 +67,9 @@ def cmd_update(a):
     archive_rows = pipeline.fetch_binance_archive(con)
     pipeline.fetch_fear_greed(con)
     pipeline.fetch_etf(con)
-    return finish(con, a, full=False, refresh_history=archive_rows > 0)
+    # Funding is display-only, so new archive months no longer trigger a recompute of reconstructed history;
+    # history is recomputed only when the scoring rules change (MODEL_VERSION).
+    return finish(con, a, full=False)
 
 
 def finish(con, a, full: bool, refresh_history: bool = False):
@@ -189,6 +191,18 @@ def cmd_reading(a):
     print_reading(core.compute(h), "v1")
 
 
+def cmd_integrity_snapshot(a):
+    from . import integrity
+    meta = integrity.snapshot(store.connect(a.db), a.path)
+    print(f"integrity snapshot: {meta['permanent_rows']} permanent readings, rules {meta['model_version']}")
+    return 0
+
+
+def cmd_integrity_check(a):
+    from . import integrity
+    return integrity.run_check(store.connect(a.db), a.before, a.ledger_dir, a.report, a.append)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ethmeter", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=DB)
@@ -210,6 +224,15 @@ def main(argv=None):
     sn.add_argument("--etf-csv", help="date,flow_musd (daily US spot ETH ETF net flow, US$m)")
     ie = sub.add_parser("import-etf"); ie.add_argument("--csv", required=True); ie.set_defaults(fn=cmd_import_etf)
     sn.set_defaults(fn=cmd_snapshot)
+    isn = sub.add_parser("integrity-snapshot", help="record permanent readings before the run")
+    isn.add_argument("--path", required=True); isn.set_defaults(fn=cmd_integrity_snapshot)
+    ic = sub.add_parser("integrity-check", help="verify permanent readings and the ledger after the run")
+    ic.add_argument("--before", required=True); ic.add_argument("--ledger-dir")
+    ic.add_argument("--append", action="store_true"); ic.add_argument("--report", required=True)
+    ic.set_defaults(fn=cmd_integrity_check)
+    wd = sub.add_parser("watchdog", help="independent check of what is published")
+    wd.add_argument("--ledger-dir", required=True); wd.add_argument("--report", required=True)
+    wd.set_defaults(fn=lambda a: __import__("ethmeter.watchdog", fromlist=["run"]).run(a.ledger_dir, a.report))
     a = ap.parse_args(argv)
     if not getattr(a, "fn", None):
         ap.print_help(); return 0

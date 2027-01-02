@@ -1,0 +1,60 @@
+name: ETH meter watchdog
+
+# Independent of the hourly job: checks only what is published (live reading, integrity report, ledger,
+# master file). Opens an alert issue if anything is off, and closes it once everything passes again.
+# Started by the clock after each hourly update; GitHub's schedule at :27 is a backup that also catches
+# the case where the clock itself has stopped.
+
+on:
+  schedule:
+    - cron: "27 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: eth-meter-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Fetch the ledger
+        run: .github/scripts/fetch_ledger.sh "https://github.com/${{ github.repository }}.git"
+
+      - name: Check what is published
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python -m ethmeter watchdog --ledger-dir ledger-wt --report watchdog.json
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Alert, or close a resolved alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.watch.outputs.rc }}" = "0" ]; then
+            echo "All watchdog checks pass again ($(date -u +%FT%H:%MZ)). Closing automatically." > ok.md
+            .github/scripts/resolve.sh ok.md
+          else
+            {
+              echo "**Watchdog run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              echo
+              python -c "import json; r=json.load(open('watchdog.json')); print('\n'.join(('- ✅ ' if c['ok'] else '- ❌ ') + c['check'] + ': ' + c['detail'] for c in r['checks']))"
+            } > alert.md
+            .github/scripts/alert.sh "Meter alert: watchdog found a problem" alert.md
+            exit 1
+          fi
