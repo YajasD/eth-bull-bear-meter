@@ -36,15 +36,32 @@ jobs:
 
       - name: Restore database from the data branch
         run: |
+          set -o pipefail
           mkdir -p site/data
-          if git fetch --depth 1 origin data 2>/dev/null; then
+          ok=""
+          for i in 1 2 3 4 5; do
+            if git fetch --depth 1 origin data; then ok=1; break; fi
+            echo "could not download the data branch (try $i of 5); retrying in 20 s"; sleep 20
+          done
+          if [ -n "$ok" ]; then
             git show FETCH_HEAD:eth.db.gz | gunzip > eth.db
             git show FETCH_HEAD:validation.json > site/data/validation.json 2>/dev/null || true
             echo "restored database ($(du -h eth.db | cut -f1))"
           else
-            echo "first run: building history from Binance spot (2019 onward) and loading ETF flows since launch"
-            python -m ethmeter import-etf --csv data/eth_etf_flows.csv
+            # Start from scratch ONLY when GitHub confirms the data branch does not exist (exit code 2).
+            # Any other failure stops the run, so a download glitch can never rebuild and overwrite the history.
+            set +e; git ls-remote --exit-code --heads origin data > /dev/null; rc=$?; set -e
+            if [ "$rc" = "2" ]; then
+              echo "first run: building history from Binance spot (2019 onward) and loading ETF flows since launch"
+              python -m ethmeter import-etf --csv data/eth_etf_flows.csv
+            else
+              echo "::error::Could not download the saved database (git exit $rc). Stopping: the history must not be rebuilt."
+              exit 1
+            fi
           fi
+          # Remember how many permanent (live/late) readings we started with; the save step refuses to lose any.
+          python -c "import sqlite3,os; c=sqlite3.connect('eth.db'); t=c.execute(\"select count(*) from sqlite_master where name='master_hourly'\").fetchone()[0]; print(c.execute(\"select count(*) from master_hourly where recorded!='rebuilt'\").fetchone()[0] if t else 0)" > permanent_before.txt
+          echo "permanent readings at start: $(cat permanent_before.txt)"
 
       - name: Hourly update (closed candles, funding, Fear & Greed, ETF flows; recompute; write site/data)
         run: python -m ethmeter update
@@ -53,6 +70,11 @@ jobs:
 
       - name: Save database to the data branch (one commit, force-pushed, so history does not grow)
         run: |
+          before=$(cat permanent_before.txt)
+          now=$(python -c "import sqlite3; print(sqlite3.connect('eth.db').execute(\"select count(*) from master_hourly where recorded!='rebuilt'\").fetchone()[0])")
+          if [ "$now" -lt "$before" ]; then
+            echo "::error::Refusing to save: permanent readings fell from $before to $now."; exit 1
+          fi
           tmp=$(mktemp -d)
           gzip -c eth.db > "$tmp/eth.db.gz"
           cp site/data/validation.json "$tmp/" 2>/dev/null || true
